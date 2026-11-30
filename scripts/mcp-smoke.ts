@@ -189,17 +189,9 @@ async function main(): Promise<void> {
     const uris = r.resources.map((x) => x.uri).join(', ');
     for (const resource of r.resources) {
       const meta = resource._meta;
-      const uiMeta = meta?.['ui'] as { csp?: Record<string, unknown> } | undefined;
-      if (!uiMeta?.csp || typeof uiMeta.csp !== 'object') {
-        throw new Error(`${resource.uri} missing _meta.ui.csp`);
-      }
-      if ('frameDomains' in uiMeta.csp) {
-        throw new Error(`${resource.uri} must omit frameDomains from _meta.ui.csp`);
-      }
-      for (const [key, val] of Object.entries(uiMeta.csp)) {
-        if (Array.isArray(val) && val.length > 0) {
-          throw new Error(`${resource.uri} _meta.ui.csp.${key} must not allow external domains`);
-        }
+      const uiMeta = meta?.['ui'];
+      if (!uiMeta || typeof uiMeta !== 'object' || 'csp' in uiMeta) {
+        throw new Error(`${resource.uri} must provide _meta.ui without a csp key`);
       }
       const widgetCsp = meta?.['openai/widgetCSP'] as
         { connect_domains?: unknown; resource_domains?: unknown } | undefined;
@@ -380,12 +372,9 @@ async function main(): Promise<void> {
       if (!first.text.includes('http-equiv="Content-Security-Policy"')) {
         throw new Error('missing Content-Security-Policy meta tag');
       }
-      const uiMeta = first._meta?.['ui'] as { csp?: Record<string, unknown> } | undefined;
-      if (!uiMeta?.csp || typeof uiMeta.csp !== 'object') {
-        throw new Error('missing _meta.ui.csp on readResource');
-      }
-      if ('frameDomains' in uiMeta.csp) {
-        throw new Error('readResource must omit frameDomains from _meta.ui.csp');
+      const uiMeta = first._meta?.['ui'];
+      if (!uiMeta || typeof uiMeta !== 'object' || 'csp' in uiMeta) {
+        throw new Error('readResource must provide _meta.ui without a csp key');
       }
       if (first._meta?.['openai/widgetPrefersBorder'] !== false) {
         throw new Error('missing openai/widgetPrefersBorder: false on readResource');
