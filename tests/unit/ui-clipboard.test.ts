@@ -15,7 +15,7 @@ import {
   closeManualCopyPanel,
   executeCopyInteraction,
   isClipboardDisallowedByHost,
-  isClipboardDisallowedByPolicy,
+  isClipboardAllowedByPolicy,
   openManualCopyPanel,
   type DocumentWithPermissionsPolicy,
 } from '../../src/ui/clipboard.js';
@@ -204,7 +204,10 @@ function createMockDocument(options?: {
 
 describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)', () => {
   it('never calls execCommand and returns manual-fallback when navigator.clipboard.writeText throws NotAllowedError', async () => {
-    const { doc, execCommandSpy } = createMockDocument({ execCommandResult: true });
+    const { doc, execCommandSpy } = createMockDocument({
+      execCommandResult: true,
+      allowsClipboardWrite: true,
+    });
     const notAllowed = new Error('Write permission denied.');
     notAllowed.name = 'NotAllowedError';
     const writeText = vi.fn(async () => {
@@ -223,7 +226,10 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
   });
 
   it('never calls execCommand and returns manual-fallback when navigator.clipboard.writeText throws SecurityError', async () => {
-    const { doc, execCommandSpy } = createMockDocument({ execCommandResult: true });
+    const { doc, execCommandSpy } = createMockDocument({
+      execCommandResult: true,
+      allowsClipboardWrite: true,
+    });
     const secErr = new Error('Blocked by sandbox.');
     secErr.name = 'SecurityError';
     const writeText = vi.fn(async () => {
@@ -274,7 +280,7 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
     });
     const writeText = vi.fn(async () => undefined);
 
-    expect(isClipboardDisallowedByPolicy(doc)).toBe(true);
+    expect(isClipboardAllowedByPolicy(doc)).toBe(false);
 
     const outcome = await attemptClipboardCopy('9340001026142', {
       doc,
@@ -304,53 +310,57 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
     expect(outcome).toEqual({ status: 'copied', via: 'clipboard-api' });
   });
 
-  it('only uses legacy execCommand when navigator.clipboard does not exist and host/policy allow it', async () => {
-    const { doc: allowedDoc, execCommandSpy: allowedSpy } = createMockDocument({
-      execCommandResult: true,
-    });
-    const allowedOutcome = await attemptClipboardCopy('9340001026142', {
-      doc: allowedDoc,
-      nav: {},
-    });
-    expect(allowedSpy).toHaveBeenCalledWith('copy');
-    expect(allowedOutcome).toEqual({ status: 'copied', via: 'legacy-exec-command' });
+  it.each([false, true])(
+    'opens the manual panel with no policy grant (Clipboard API present: %s)',
+    async (hasClipboardApi) => {
+      const { doc, body, execCommandSpy } = createMockDocument({ execCommandResult: true });
+      const button = new MockElement('button');
+      body.append(button);
+      const writeText = vi.fn(async () => undefined);
+      const onCopied = vi.fn();
+      const onFallback = vi.fn();
+      const text = '9340001026142';
 
-    const { doc: blockedDoc, execCommandSpy: blockedSpy } = createMockDocument({
-      execCommandResult: true,
-      allowsClipboardWrite: false,
-    });
-    const blockedOutcome = await attemptClipboardCopy('9340001026142', {
-      doc: blockedDoc,
-      nav: {},
-    });
-    expect(blockedSpy).not.toHaveBeenCalled();
-    expect(blockedOutcome).toEqual({ status: 'manual-fallback', reason: 'permissions-policy' });
+      const outcome = await executeCopyInteraction({
+        doc,
+        nav: hasClipboardApi ? { clipboard: { writeText } } : {},
+        anchor: button as unknown as Element,
+        triggerButton: button as unknown as HTMLButtonElement,
+        sourceLabel: '法人番号をコピー',
+        text,
+        onCopied,
+        onFallback,
+      });
 
-    const { doc: failedDoc, execCommandSpy: failedSpy } = createMockDocument({
-      execCommandResult: false,
-    });
-    const failedOutcome = await attemptClipboardCopy('9340001026142', {
-      doc: failedDoc,
-      nav: {},
-    });
-    expect(failedSpy).toHaveBeenCalledWith('copy');
-    expect(failedOutcome).toEqual({ status: 'manual-fallback', reason: 'legacy-failed' });
+      expect(outcome).toEqual({ status: 'manual-fallback', reason: 'permissions-policy' });
+      expect(writeText).not.toHaveBeenCalled();
+      expect(execCommandSpy).not.toHaveBeenCalled();
+      expect(onCopied).not.toHaveBeenCalled();
+      expect(onFallback).toHaveBeenCalledTimes(1);
+      const input = body.findAll((el) => el.tagName === 'INPUT')[0];
+      expect(input?.value).toBe(text);
+      expect(input?.readOnly).toBe(true);
+      expect(input?.selectionEnd).toBe(text.length);
+    },
+  );
 
-    // Sandboxed host omitting permissions must never fall back to legacy execCommand
-    const { doc: sandboxDoc, execCommandSpy: sandboxSpy } = createMockDocument({
+  it('never uses execCommand when the policy grants access but Clipboard API is unavailable', async () => {
+    const { doc, execCommandSpy } = createMockDocument({
       execCommandResult: true,
+      allowsClipboardWrite: true,
     });
-    const sandboxOutcome = await attemptClipboardCopy('9340001026142', {
-      doc: sandboxDoc,
-      nav: {},
-      hostCapabilities: { sandbox: {} },
+    expect(await attemptClipboardCopy('9340001026142', { doc, nav: {} })).toEqual({
+      status: 'manual-fallback',
+      reason: 'clipboard-error',
     });
-    expect(sandboxSpy).not.toHaveBeenCalled();
-    expect(sandboxOutcome).toEqual({ status: 'manual-fallback', reason: 'host-capability' });
+    expect(execCommandSpy).not.toHaveBeenCalled();
   });
 
   it('orchestrates copy interaction on NotAllowedError: clears prior "コピーしました", never calls execCommand, and renders pre-selected readonly <input type="text">', async () => {
-    const { doc, body, execCommandSpy } = createMockDocument({ execCommandResult: true });
+    const { doc, body, execCommandSpy } = createMockDocument({
+      execCommandResult: true,
+      allowsClipboardWrite: true,
+    });
     const card = new MockElement('article');
     const actions = new MockElement('section');
     actions.className = 'actions';
@@ -434,7 +444,10 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
   });
 
   it('ignores stale async copy completion if the trigger button was detached by a re-render', async () => {
-    const { doc, body } = createMockDocument({ execCommandResult: true });
+    const { doc, body } = createMockDocument({
+      execCommandResult: true,
+      allowsClipboardWrite: true,
+    });
     const actions = new MockElement('section');
     actions.className = 'actions';
     const staleBtn = new MockElement('button');

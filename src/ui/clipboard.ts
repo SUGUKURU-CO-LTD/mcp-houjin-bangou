@@ -1,24 +1,6 @@
-/**
- * Clipboard copy helper & accessible inline manual-copy fallback panel.
- *
- * In sandboxed iframes where `clipboard-write` is disabled by the host or
- * browser Permissions Policy (e.g. Claude Connectors sandbox),
- * `navigator.clipboard.writeText()` rejects with `NotAllowedError` /
- * `SecurityError`, while `document.execCommand('copy')` can still return `true`
- * in Chromium without writing anything to the OS clipboard.
- *
- * This module prevents that false positive by:
- * 1. Checking host sandbox capabilities (`sandbox.permissions.clipboardWrite`)
- *    and `document.permissionsPolicy?.allowsFeature?.('clipboard-write')`.
- * 2. Never calling `document.execCommand('copy')` when `navigator.clipboard`
- *    exists or after any permission/API error.
- * 3. Opening a CSP-safe, accessible inline manual-copy panel with a
- *    pre-selected readonly `<input type="text">` (single-line) or `<textarea>`
- *    (multi-line TSV) whenever automatic copy is unavailable or rejected.
- */
+/** Clipboard copy with an accessible manual fallback for embedded MCP Apps. */
 
-export const MANUAL_COPY_GUIDANCE =
-  'この環境では自動コピーが制限されています。選択済みのテキストを Ctrl+C / ⌘C でコピーしてください。';
+export const MANUAL_COPY_GUIDANCE = '選択済みのテキストを Ctrl+C / ⌘C でコピーしてください。';
 
 export interface ClipboardHostCapabilities {
   sandbox?: {
@@ -48,10 +30,10 @@ export interface ClipboardCopyEnv {
 }
 
 export type ClipboardCopyOutcome =
-  | { status: 'copied'; via: 'clipboard-api' | 'legacy-exec-command' }
+  | { status: 'copied'; via: 'clipboard-api' }
   | {
       status: 'manual-fallback';
-      reason: 'host-capability' | 'permissions-policy' | 'clipboard-error' | 'legacy-failed';
+      reason: 'host-capability' | 'permissions-policy' | 'clipboard-error';
     };
 
 /**
@@ -70,48 +52,16 @@ export function isClipboardDisallowedByHost(
   );
 }
 
-/**
- * Returns true if the browser Permissions Policy explicitly disallows
- * `clipboard-write` in the current document.
- */
-export function isClipboardDisallowedByPolicy(doc: DocumentWithPermissionsPolicy): boolean {
+/** Require an explicit browser grant before attempting an automatic write. */
+export function isClipboardAllowedByPolicy(doc: DocumentWithPermissionsPolicy): boolean {
   try {
     const policy = doc.permissionsPolicy ?? doc.featurePolicy;
-    if (policy && typeof policy.allowsFeature === 'function') {
-      return policy.allowsFeature('clipboard-write') === false;
-    }
-  } catch {
-    // Ignore non-standard Permissions Policy access errors and fall through to runtime check.
-  }
-  return false;
-}
-
-/**
- * Legacy `execCommand('copy')` fallback — strictly restricted to environments
- * where `navigator.clipboard` itself does not exist and clipboard-write is not
- * disallowed by host capability or browser Permissions Policy.
- */
-function legacyCopyText(doc: Document, text: string): boolean {
-  const field = doc.createElement('textarea');
-  field.value = text;
-  field.readOnly = true;
-  field.setAttribute('readonly', '');
-  field.className = 'visually-hidden';
-  doc.body.appendChild(field);
-  field.select();
-  try {
-    return typeof doc.execCommand === 'function' ? doc.execCommand('copy') : false;
+    return policy?.allowsFeature?.('clipboard-write') === true;
   } catch {
     return false;
-  } finally {
-    field.remove();
   }
 }
 
-/**
- * Attempts to copy `text` to the clipboard without ever falsely succeeding
- * when `clipboard-write` is restricted.
- */
 export async function attemptClipboardCopy(
   text: string,
   env: ClipboardCopyEnv,
@@ -119,41 +69,20 @@ export async function attemptClipboardCopy(
   if (isClipboardDisallowedByHost(env.hostCapabilities)) {
     return { status: 'manual-fallback', reason: 'host-capability' };
   }
-
-  if (isClipboardDisallowedByPolicy(env.doc)) {
+  if (!isClipboardAllowedByPolicy(env.doc)) {
     return { status: 'manual-fallback', reason: 'permissions-policy' };
   }
 
   const clipboard = env.nav?.clipboard;
-  if (clipboard !== undefined) {
-    if (typeof clipboard.writeText !== 'function') {
-      return { status: 'manual-fallback', reason: 'clipboard-error' };
-    }
-    try {
-      await clipboard.writeText(text);
-      return { status: 'copied', via: 'clipboard-api' };
-    } catch {
-      // Never fall back to document.execCommand('copy') after a Clipboard API
-      // rejection (NotAllowedError, SecurityError, etc.).
-      return { status: 'manual-fallback', reason: 'clipboard-error' };
-    }
+  if (typeof clipboard?.writeText !== 'function') {
+    return { status: 'manual-fallback', reason: 'clipboard-error' };
   }
-
-  // Only when `navigator.clipboard` itself does not exist at all, and never
-  // inside a sandboxed host that has not explicitly granted `clipboardWrite`.
-  if (
-    env.hostCapabilities?.sandbox !== undefined &&
-    (env.hostCapabilities.sandbox.permissions?.clipboardWrite === undefined ||
-      env.hostCapabilities.sandbox.permissions?.clipboardWrite === null ||
-      env.hostCapabilities.sandbox.permissions?.clipboardWrite === false)
-  ) {
-    return { status: 'manual-fallback', reason: 'host-capability' };
+  try {
+    await clipboard.writeText(text);
+    return { status: 'copied', via: 'clipboard-api' };
+  } catch {
+    return { status: 'manual-fallback', reason: 'clipboard-error' };
   }
-  const ok = legacyCopyText(env.doc, text);
-  if (ok) {
-    return { status: 'copied', via: 'legacy-exec-command' };
-  }
-  return { status: 'manual-fallback', reason: 'legacy-failed' };
 }
 
 export interface ManualCopyPanelOptions {
@@ -305,8 +234,7 @@ export interface CopyInteractionOptions {
 /**
  * Orchestrates a copy button click: runs `attemptClipboardCopy`, drops stale
  * completions if the view re-rendered while awaiting clipboard permission, and
- * either reports verified copy success or opens the inline manual-copy panel
- * without ever displaying a false-positive copy confirmation.
+ * either reports a completed Clipboard API write or opens the manual-copy panel.
  */
 export async function executeCopyInteraction(
   options: CopyInteractionOptions,

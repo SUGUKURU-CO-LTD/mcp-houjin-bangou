@@ -36,7 +36,6 @@ flowchart LR
 
 ```json
 {
-  "csp": {},
   "permissions": {
     "clipboardWrite": {}
   },
@@ -44,7 +43,7 @@ flowchart LR
 }
 ```
 
-※ `@modelcontextprotocol/ext-apps` の `McpUiResourceCsp` 仕様に従い、`connectDomains` / `resourceDomains` / `frameDomains` / `baseUriDomains` を省略することで deny-all（外部通信・外部リソース・ネスト iframe すべて拒否）を宣言する。また、クリップボード自動書き込みがホスト側のサンドボックスで制限されている環境（Claude コネクタ等）では、偽成功表示を出さず、選択済みの読み取り専用フィールドを備えたインライン手動コピーパネル（`Ctrl+C` / `⌘C`）を自動表示する。
+※ 外部ドメインが不要なため `_meta.ui.csp` は省略する。HTML 内の CSP と OpenAI 向け Widget CSP は引き続き適用する。ブラウザがクリップボード書き込みを明示的に許可し、Clipboard API が利用できる場合に自動コピーを行う。それ以外は、選択済みの読み取り専用フィールドを備えた手動コピーパネル（`Ctrl+C` / `⌘C`）を表示する。
 
 ## 双方向 UI アクションとホスト連携
 
