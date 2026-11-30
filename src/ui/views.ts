@@ -13,12 +13,7 @@ import {
   type McpUiDisplayMode,
   type McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps';
-import {
-  attemptClipboardCopy,
-  closeManualCopyPanel,
-  openManualCopyPanel,
-  type DocumentWithPermissionsPolicy,
-} from './clipboard';
+import { executeCopyInteraction, type DocumentWithPermissionsPolicy } from './clipboard';
 import {
   buildCorporateCardViewModel,
   buildCorporateMasterCopyText,
@@ -263,27 +258,17 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     tip.setAttribute('role', 'status');
 
     btn.addEventListener('click', () => {
-      void (async () => {
-        const outcome = await attemptClipboardCopy(textToCopy, {
-          doc: document as DocumentWithPermissionsPolicy,
-          nav: navigator,
-          hostCapabilities: app.getHostCapabilities(),
-        });
-        if (outcome.status === 'copied') {
-          closeManualCopyPanel(document);
-          reportCopySuccess(btn, tip);
-          return;
-        }
-        clearButtonCopyState(btn, tip);
-        const anchor = group.closest('.actions') ?? group;
-        openManualCopyPanel({
-          doc: document,
-          anchor,
-          triggerButton: btn,
-          sourceLabel: label,
-          text: textToCopy,
-        });
-      })();
+      void executeCopyInteraction({
+        doc: document as DocumentWithPermissionsPolicy,
+        nav: navigator,
+        hostCapabilities: app.getHostCapabilities(),
+        anchor: group.closest('.actions') ?? group,
+        triggerButton: btn,
+        sourceLabel: label,
+        text: textToCopy,
+        onCopied: () => reportCopySuccess(btn, tip),
+        onFallback: () => clearButtonCopyState(btn, tip),
+      });
     });
 
     group.append(btn, tip);

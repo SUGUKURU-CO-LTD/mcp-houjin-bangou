@@ -13,6 +13,7 @@ import {
   MANUAL_COPY_GUIDANCE,
   attemptClipboardCopy,
   closeManualCopyPanel,
+  executeCopyInteraction,
   isClipboardDisallowedByHost,
   isClipboardDisallowedByPolicy,
   openManualCopyPanel,
@@ -51,6 +52,15 @@ class MockElement {
     const idx = this.parentNode.children.indexOf(this);
     if (idx < 0 || idx + 1 >= this.parentNode.children.length) return null;
     return this.parentNode.children[idx + 1] ?? null;
+  }
+
+  get isConnected(): boolean {
+    let curr: MockElement | null = this;
+    while (curr !== null) {
+      if (curr.tagName === 'BODY') return true;
+      curr = curr.parentNode;
+    }
+    return false;
   }
 
   appendChild(child: MockElement): MockElement {
@@ -235,6 +245,12 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
     const writeText = vi.fn(async () => undefined);
 
     expect(isClipboardDisallowedByHost({ sandbox: { permissions: {} } })).toBe(true);
+    expect(
+      isClipboardDisallowedByHost({ sandbox: { permissions: { clipboardWrite: false } } }),
+    ).toBe(true);
+    expect(
+      isClipboardDisallowedByHost({ sandbox: { permissions: { clipboardWrite: null } } }),
+    ).toBe(true);
     expect(isClipboardDisallowedByHost({ sandbox: { permissions: { clipboardWrite: {} } } })).toBe(
       false,
     );
@@ -319,24 +335,47 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
     });
     expect(failedSpy).toHaveBeenCalledWith('copy');
     expect(failedOutcome).toEqual({ status: 'manual-fallback', reason: 'legacy-failed' });
+
+    // Sandboxed host omitting permissions must never fall back to legacy execCommand
+    const { doc: sandboxDoc, execCommandSpy: sandboxSpy } = createMockDocument({
+      execCommandResult: true,
+    });
+    const sandboxOutcome = await attemptClipboardCopy('9340001026142', {
+      doc: sandboxDoc,
+      nav: {},
+      hostCapabilities: { sandbox: {} },
+    });
+    expect(sandboxSpy).not.toHaveBeenCalled();
+    expect(sandboxOutcome).toEqual({ status: 'manual-fallback', reason: 'host-capability' });
   });
 
-  it('renders a pre-selected readonly <input type="text"> for corporate number without showing "コピーしました" on NotAllowedError', async () => {
+  it('orchestrates copy interaction on NotAllowedError: clears prior "コピーしました", never calls execCommand, and renders pre-selected readonly <input type="text">', async () => {
     const { doc, body, execCommandSpy } = createMockDocument({ execCommandResult: true });
     const card = new MockElement('article');
     const actions = new MockElement('section');
     actions.className = 'actions';
     const btn = new MockElement('button');
     btn.id = 'copy-number';
+    btn.setAttribute('data-copied', '');
     const tip = new MockElement('span');
     tip.className = 'copy-tip';
+    tip.textContent = 'コピーしました';
     actions.append(btn, tip);
     card.append(actions);
     body.append(card);
 
+    const onCopied = vi.fn(() => {
+      btn.setAttribute('data-copied', '');
+      tip.textContent = 'コピーしました';
+    });
+    const onFallback = vi.fn(() => {
+      btn.removeAttribute('data-copied');
+      tip.textContent = '';
+    });
+
     const notAllowed = new Error('NotAllowedError');
     notAllowed.name = 'NotAllowedError';
-    const outcome = await attemptClipboardCopy('9340001026142', {
+    const outcome = await executeCopyInteraction({
       doc,
       nav: {
         clipboard: {
@@ -345,22 +384,24 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
           },
         },
       },
-    });
-
-    expect(outcome.status).toBe('manual-fallback');
-    expect(execCommandSpy).not.toHaveBeenCalled();
-    expect(btn.hasAttribute('data-copied')).toBe(false);
-    expect(tip.textContent).not.toContain('コピーしました');
-
-    const panel = openManualCopyPanel({
-      doc,
       anchor: actions as unknown as Element,
       triggerButton: btn as unknown as HTMLButtonElement,
       sourceLabel: '法人番号をコピー',
       text: '9340001026142',
-    }) as unknown as MockElement;
+      onCopied,
+      onFallback,
+    });
 
-    expect(panel.className).toBe('manual-copy-panel');
+    expect(outcome).toEqual({ status: 'manual-fallback', reason: 'clipboard-error' });
+    expect(execCommandSpy).not.toHaveBeenCalled();
+    expect(onCopied).not.toHaveBeenCalled();
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(btn.hasAttribute('data-copied')).toBe(false);
+    expect(tip.textContent).not.toContain('コピーしました');
+
+    const panel = body.findAll((el) => el.className === 'manual-copy-panel')[0];
+    expect(panel).toBeDefined();
+    if (!panel) return;
     expect(panel.getAttribute('role')).toBe('region');
     expect(btn.getAttribute('aria-expanded')).toBe('true');
     expect(btn.getAttribute('aria-controls')).toBe('manual-copy-panel');
@@ -390,6 +431,90 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
     expect(body.findAll((el) => el.className === 'manual-copy-panel')).toHaveLength(0);
     expect(btn.hasAttribute('aria-expanded')).toBe(false);
     expect(btn.focused).toBe(true);
+  });
+
+  it('ignores stale async copy completion if the trigger button was detached by a re-render', async () => {
+    const { doc, body } = createMockDocument({ execCommandResult: true });
+    const actions = new MockElement('section');
+    actions.className = 'actions';
+    const staleBtn = new MockElement('button');
+    staleBtn.id = 'copy-number';
+    actions.append(staleBtn);
+    body.append(actions);
+
+    let rejectWrite: ((err: Error) => void) | undefined;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectWrite = reject;
+        }),
+    );
+
+    const onCopied = vi.fn();
+    const onFallback = vi.fn();
+
+    const pending = executeCopyInteraction({
+      doc,
+      nav: { clipboard: { writeText } },
+      anchor: actions as unknown as Element,
+      triggerButton: staleBtn as unknown as HTMLButtonElement,
+      sourceLabel: '法人番号をコピー',
+      text: '9340001026142',
+      onCopied,
+      onFallback,
+    });
+
+    // Simulate view transition detaching the previous DOM before writeText settles
+    actions.remove();
+    expect(staleBtn.isConnected).toBe(false);
+
+    const notAllowed = new Error('NotAllowedError');
+    notAllowed.name = 'NotAllowedError';
+    rejectWrite?.(notAllowed);
+
+    const result = await pending;
+    expect(result).toBeNull();
+    expect(onCopied).not.toHaveBeenCalled();
+    expect(onFallback).not.toHaveBeenCalled();
+    expect(body.findAll((el) => el.className === 'manual-copy-panel')).toHaveLength(0);
+  });
+
+  it('closes any existing manual-copy panel and calls onCopied when writeText succeeds', async () => {
+    const { doc, body } = createMockDocument({ allowsClipboardWrite: true });
+    const actions = new MockElement('section');
+    actions.className = 'actions';
+    const btn = new MockElement('button');
+    btn.id = 'copy-number';
+    actions.append(btn);
+    body.append(actions);
+
+    openManualCopyPanel({
+      doc,
+      anchor: actions as unknown as Element,
+      triggerButton: btn as unknown as HTMLButtonElement,
+      sourceLabel: '法人番号をコピー',
+      text: '9340001026142',
+    });
+    expect(body.findAll((el) => el.className === 'manual-copy-panel')).toHaveLength(1);
+
+    const onCopied = vi.fn();
+    const onFallback = vi.fn();
+    const outcome = await executeCopyInteraction({
+      doc,
+      nav: { clipboard: { writeText: async () => undefined } },
+      anchor: actions as unknown as Element,
+      triggerButton: btn as unknown as HTMLButtonElement,
+      sourceLabel: '法人番号をコピー',
+      text: '9340001026142',
+      onCopied,
+      onFallback,
+    });
+
+    expect(outcome).toEqual({ status: 'copied', via: 'clipboard-api' });
+    expect(onCopied).toHaveBeenCalledTimes(1);
+    expect(onFallback).not.toHaveBeenCalled();
+    expect(body.findAll((el) => el.className === 'manual-copy-panel')).toHaveLength(0);
+    expect(btn.hasAttribute('aria-expanded')).toBe(false);
   });
 
   it('renders a pre-selected readonly <textarea> for multi-line master-record TSV and supports Escape dismissal & replacement', async () => {
