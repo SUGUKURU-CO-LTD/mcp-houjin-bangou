@@ -4,20 +4,24 @@
 
 [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_MCP_Server-111111?logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=houjin-bangou&config=eyJ1cmwiOiJodHRwczovL2hvdWppbi5tY3Auc3VndS1rdXJ1LmNvLmpwL21jcCJ9)
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=houjin-bangou&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp%22%7D)
+[![ChatGPT Plugin](https://img.shields.io/badge/ChatGPT-Plugin_Live-10A37F?logo=openai&logoColor=white)](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2)
+[![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-jp.co.sugu--kuru-1F4E79)](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou)
 [![npm version](https://img.shields.io/npm/v/@sugukuru/mcp-houjin-bangou.svg)](https://www.npmjs.com/package/@sugukuru/mcp-houjin-bangou)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/actions/workflows/ci.yml/badge.svg)](https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/actions/workflows/ci.yml)
 [![MCP Spec 2025-11-25](https://img.shields.io/badge/MCP-2025--11--25-blue)](https://modelcontextprotocol.io/specification/2025-11-25)
 
 🇯🇵 日本語版 README: [README.ja.md](README.ja.md)  
-🔗 Official Product Pages: [Product Overview](https://sugu-kuru.co.jp/mcp/houjin) | [Terms of Service](https://sugu-kuru.co.jp/mcp/houjin/terms) | [Privacy Policy](https://sugu-kuru.co.jp/mcp/houjin/privacy)
+🔗 Product Pages: [Product Overview](https://sugu-kuru.co.jp/en/mcp/houjin) | [Terms of Service](https://sugu-kuru.co.jp/en/mcp/houjin/terms) | [Privacy Policy](https://sugu-kuru.co.jp/en/mcp/houjin/privacy)
 
 ![MCP Apps Interactive UI Preview](assets/ui-showcase.svg)
 
 ## Quick Connect (Zero API Key — Hosted Edition)
 
-Connect immediately to **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** (all 5 tools + 4 prompts + interactive MCP Apps UI):
+Connect immediately to **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** (all 5 tools + 4 prompts + interactive MCP Apps UI; listed on the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou) as `jp.co.sugu-kuru/mcp-houjin-bangou`):
 
+- **ChatGPT (Published Plugin)**:
+  Open [**Japan Company & Invoice Check** on ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2) and connect with one click (no authentication required).
 - **Claude Code (1 command)**:
   ```bash
   claude mcp add --transport http houjin-bangou https://houjin.mcp.sugu-kuru.co.jp/mcp
