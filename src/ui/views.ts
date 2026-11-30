@@ -114,6 +114,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
   let pendingSearchContext: SearchQueryContext | null = null;
   let currentDisplayMode: McpUiDisplayMode = 'inline';
   let canFullscreen = false;
+  let displayModeRequestSeq = 0;
   let lastAnnouncedCopyMessage = '';
 
   function clearTimers(): void {
@@ -154,6 +155,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     const prevCanFullscreen = canFullscreen;
     const prevMode = currentDisplayMode;
     if (ctx.displayMode !== undefined) {
+      displayModeRequestSeq += 1;
       currentDisplayMode = ctx.displayMode;
       document.documentElement.dataset['displayMode'] = ctx.displayMode;
     }
@@ -222,6 +224,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     lastAnnouncedCopyMessage = msg;
     button.setAttribute('data-copied', '');
     requestAnimationFrame(() => {
+      if (!button.isConnected || !button.hasAttribute('data-copied')) return;
       tip.textContent = msg;
     });
     const timer = setTimeout(() => {
@@ -315,12 +318,18 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       backBtn.addEventListener('click', () => {
         const popped = historyStack.pop();
         if (!popped) return;
+        abortInFlight();
+        clearTimers();
         currentState = popped.state;
         renderCurrentState(false);
         window.scrollTo({ top: popped.scrollY, behavior: 'instant' as ScrollBehavior });
         if (popped.focusSelector) {
-          const target = root?.querySelector<HTMLElement>(popped.focusSelector);
-          target?.focus();
+          try {
+            const target = root?.querySelector<HTMLElement>(popped.focusSelector);
+            target?.focus();
+          } catch {
+            // Ignore malformed focus restoration selectors safely.
+          }
         }
       });
       bar.appendChild(backBtn);
@@ -337,9 +346,11 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
         currentDisplayMode === 'fullscreen' ? 'inline' : 'fullscreen';
       modeBtn.textContent = currentDisplayMode === 'fullscreen' ? '通常表示に戻す' : '全画面で表示';
       modeBtn.addEventListener('click', () => {
+        const reqSeq = ++displayModeRequestSeq;
         void (async () => {
           try {
             const res = await app.requestDisplayMode({ mode: nextMode });
+            if (reqSeq !== displayModeRequestSeq) return;
             currentDisplayMode = res.mode;
             document.documentElement.dataset['displayMode'] = res.mode;
             renderCurrentState(false);
@@ -373,6 +384,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
 
   function renderLoadingSkeleton(message: string): void {
     if (root === null) return;
+    clearTimers();
     const wrap = document.createElement('section');
     wrap.className = 'skeleton-panel';
     wrap.setAttribute('aria-busy', 'true');
@@ -432,10 +444,15 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       );
       if (signal.aborted) return;
       if (res.isError) {
-        const errVm = extractToolErrorViewModel(res);
-        if (errVm) {
-          pushHistoryAndTransition({ kind: 'error', error: errVm }, backLabel, focusSelector);
-        }
+        const errVm = extractToolErrorViewModel(res) ?? {
+          code: 'INTERNAL_ERROR',
+          message: '詳細情報の取得に失敗しました。',
+          is_data_unavailable: false,
+          is_rate_limited: false,
+          is_not_found: false,
+          is_invalid_input: false,
+        };
+        pushHistoryAndTransition({ kind: 'error', error: errVm }, backLabel, focusSelector);
         return;
       }
       const output = (res.structuredContent ?? {}) as LookupCorporateOutput;
@@ -482,14 +499,19 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       );
       if (signal.aborted) return;
       if (res.isError) {
-        const errVm = extractToolErrorViewModel(res);
-        if (errVm) {
-          pushHistoryAndTransition(
-            { kind: 'error', error: errVm },
-            '法人カードに戻る',
-            '#search-similar',
-          );
-        }
+        const errVm = extractToolErrorViewModel(res) ?? {
+          code: 'INTERNAL_ERROR',
+          message: '検索に失敗しました。',
+          is_data_unavailable: false,
+          is_rate_limited: false,
+          is_not_found: false,
+          is_invalid_input: false,
+        };
+        pushHistoryAndTransition(
+          { kind: 'error', error: errVm },
+          '法人カードに戻る',
+          '#search-similar',
+        );
         return;
       }
       const output = (res.structuredContent ?? {}) as SearchCorporateOutput;
@@ -546,7 +568,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
         },
         { signal },
       );
-      if (signal.aborted) return;
+      if (signal.aborted || currentState !== corpState) return;
       if (res.isError) {
         const errVm = extractToolErrorViewModel(res);
         corpState.inlineInvoice = {
@@ -577,7 +599,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
         );
       }
     } catch (err) {
-      if (signal.aborted) return;
+      if (signal.aborted || currentState !== corpState) return;
       corpState.inlineInvoice = {
         referenceDate,
         error: {
@@ -838,11 +860,11 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
         void (async () => {
           try {
             const res = await app.openLink({ url: buildNtaHistoryUrl(vm.corporate_number) });
-            if (res.isError && openLinkNote) {
+            if (res.isError && openLinkNote && openLinkNote.isConnected) {
               openLinkNote.textContent = '外部リンクの起動がホスト設定によりキャンセルされました。';
             }
           } catch {
-            if (openLinkNote) {
+            if (openLinkNote && openLinkNote.isConnected) {
               openLinkNote.textContent = '外部リンクを開けませんでした。';
             }
           }
@@ -1115,14 +1137,19 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
             );
             if (signal.aborted) return;
             if (res.isError) {
-              const errVm = extractToolErrorViewModel(res);
-              if (errVm) {
-                pushHistoryAndTransition(
-                  { kind: 'error', error: errVm },
-                  'インボイス照会結果に戻る',
-                  '#recheck-invoice-date',
-                );
-              }
+              const errVm = extractToolErrorViewModel(res) ?? {
+                code: 'INTERNAL_ERROR',
+                message: '再照会に失敗しました。',
+                is_data_unavailable: false,
+                is_rate_limited: false,
+                is_not_found: false,
+                is_invalid_input: false,
+              };
+              pushHistoryAndTransition(
+                { kind: 'error', error: errVm },
+                'インボイス照会結果に戻る',
+                '#recheck-invoice-date',
+              );
               return;
             }
             const nextOutput = (res.structuredContent ?? {}) as LookupInvoiceOutput;
@@ -1190,10 +1217,15 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       );
       if (signal.aborted) return;
       if (res.isError) {
-        const errVm = extractToolErrorViewModel(res);
-        if (errVm) {
-          pushHistoryAndTransition({ kind: 'error', error: errVm }, '検索結果に戻る', '#next-page');
-        }
+        const errVm = extractToolErrorViewModel(res) ?? {
+          code: 'INTERNAL_ERROR',
+          message: '次ページの取得に失敗しました。',
+          is_data_unavailable: false,
+          is_rate_limited: false,
+          is_not_found: false,
+          is_invalid_input: false,
+        };
+        pushHistoryAndTransition({ kind: 'error', error: errVm }, '検索結果に戻る', '#next-page');
         return;
       }
       const nextOutput = (res.structuredContent ?? {}) as SearchCorporateOutput;
@@ -1457,6 +1489,8 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       prevBtn.addEventListener('click', () => {
         const prev = state.pageHistory[state.pageHistory.length - 1];
         if (!prev) return;
+        abortInFlight();
+        clearTimers();
         currentState = {
           kind: 'search-results',
           output: prev.output,
@@ -1557,6 +1591,8 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
                     ? savedCall.arguments['limit']
                     : undefined,
               };
+            } else {
+              pendingSearchContext = null;
             }
             handleIncomingToolResult(res);
           } catch (err) {
@@ -1795,6 +1831,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
   });
 
   app.onteardown = async () => {
+    displayModeRequestSeq += 1;
     clearTimers();
     abortInFlight();
     return {};

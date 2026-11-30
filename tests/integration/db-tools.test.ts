@@ -574,4 +574,26 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
     const text = (promptRes.messages[0]?.content as { text: string }).text;
     expect(text).toContain(NTA_CORPORATE_HOST_ATTRIBUTION);
   });
+
+  it('search_corporate_by_name: ホスト版 (DB) で空白・不可視文字のみ・制御文字は INVALID_INPUT を返し、ゼロ幅文字混入商号は正規化して検索すること', async () => {
+    const { client } = await setupHostClient();
+    for (const invalid of ['   ', '\u3000', '\u200B', '\uFE0F', '\u0000', 'スグクル\u0000']) {
+      const res = await client.callTool({
+        name: 'search_corporate_by_name',
+        arguments: { name: invalid },
+      });
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toBeUndefined();
+      expect((res._meta as { error: { code: string } }).error.code).toBe('INVALID_INPUT');
+    }
+
+    // ゼロ幅スペースを含む検索語はサニタイズされ、要約テキストも前後空白なしで返る
+    const zwRes = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: '  スグ\u200Bクル  ' },
+    });
+    expect(zwRes.isError).toBeFalsy();
+    const summary = (zwRes.content as Array<{ text: string }>)[0]?.text ?? '';
+    expect(summary).toContain('「スグクル」');
+  });
 });

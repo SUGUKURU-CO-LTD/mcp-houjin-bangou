@@ -108,16 +108,6 @@ export function createApp(options: CreateAppOptions = {}): Express {
     credentials: false,
   });
 
-  // ChatGPT domain verification endpoint (Linear SLA2-329)
-  app.options('/.well-known/openai-apps-challenge', publicDiscoveryCors);
-  app.get('/.well-known/openai-apps-challenge', publicDiscoveryCors, (_req, res) => {
-    if (!openaiAppsChallengeToken || openaiAppsChallengeToken.trim() === '') {
-      res.status(404).type('text/plain').send('Not Found');
-      return;
-    }
-    res.status(200).type('text/plain').send(openaiAppsChallengeToken);
-  });
-
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -146,6 +136,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
         const normalized = normalizeOrigin(origin);
         callback(null, allowedOriginsSet.has(normalized));
       },
+      methods: ['POST', 'OPTIONS'],
       credentials: false,
       exposedHeaders: ['MCP-Protocol-Version', 'Mcp-Session-Id', 'Retry-After'],
     }),
@@ -164,6 +155,18 @@ export function createApp(options: CreateAppOptions = {}): Express {
   });
 
   app.use(express.json({ limit: '64kb' }));
+
+  // ChatGPT domain verification endpoint (Linear SLA2-329)
+  // /mcp の Origin 検証対象外としつつ、helmet のセキュリティヘッダーと公開 CORS を適用する。
+  app.options('/.well-known/openai-apps-challenge', publicDiscoveryCors);
+  app.get('/.well-known/openai-apps-challenge', publicDiscoveryCors, (_req, res) => {
+    const trimmedToken = openaiAppsChallengeToken.trim();
+    if (trimmedToken === '') {
+      res.status(404).type('text/plain').send('Not Found');
+      return;
+    }
+    res.status(200).type('text/plain').send(trimmedToken);
+  });
 
   // Health check
   app.options('/health', publicDiscoveryCors);
@@ -210,8 +213,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
         enableJsonResponse: true,
       });
       res.on('close', () => {
-        void transport.close();
-        void mcpServer.close();
+        void transport.close().catch(() => {});
+        void mcpServer.close().catch(() => {});
       });
       await mcpServer.connect(transport);
       await transport.handleRequest(req, res, req.body);

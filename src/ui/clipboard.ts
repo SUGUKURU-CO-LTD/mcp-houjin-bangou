@@ -231,21 +231,27 @@ export interface CopyInteractionOptions {
   onFallback: () => void;
 }
 
+const copyInteractionSeq = new WeakMap<Document, number>();
+
 /**
  * Orchestrates a copy button click: runs `attemptClipboardCopy`, drops stale
- * completions if the view re-rendered while awaiting clipboard permission, and
- * either reports a completed Clipboard API write or opens the manual-copy panel.
+ * completions if the view re-rendered or a newer copy interaction started while
+ * awaiting clipboard permission, and either reports a completed Clipboard API
+ * write or opens the manual-copy panel.
  */
 export async function executeCopyInteraction(
   options: CopyInteractionOptions,
 ): Promise<ClipboardCopyOutcome | null> {
+  const nextSeq = (copyInteractionSeq.get(options.doc) ?? 0) + 1;
+  copyInteractionSeq.set(options.doc, nextSeq);
+
   const outcome = await attemptClipboardCopy(options.text, {
     doc: options.doc,
     nav: options.nav,
     hostCapabilities: options.hostCapabilities,
   });
 
-  if (!options.triggerButton.isConnected) {
+  if (!options.triggerButton.isConnected || copyInteractionSeq.get(options.doc) !== nextSeq) {
     return null;
   }
 

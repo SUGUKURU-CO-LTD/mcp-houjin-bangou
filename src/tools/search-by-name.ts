@@ -17,6 +17,7 @@ import type { McpLogger } from '../lib/mcp-logger.js';
 import { RateLimitError } from '../lib/errors.js';
 import { extractTraceFromMcpExtra } from '../lib/trace-context.js';
 import { kindLabel } from '../domain/kind-codes.js';
+import { sanitizeCompanyNameInput } from '../domain/normalizer.js';
 import { getToolAnnotations, type DataSourceMode } from '../domain/tool-annotations.js';
 import type { DbCorporateDataProvider } from '../repository/corporate-repository.js';
 import {
@@ -145,7 +146,24 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
       const startTime = performance.now();
       const trace = extractTraceFromMcpExtra(extra);
       const { name, prefecture, cursor, limit } = args;
-      const trimmed = name.trim();
+      const sanitizedInput = sanitizeCompanyNameInput(name);
+      if (!sanitizedInput.ok) {
+        const isControlChar = sanitizedInput.reason === 'control_char';
+        deps.logger.warn('tool_access', {
+          tool: 'search_corporate_by_name',
+          count: 0,
+          duration_ms: Math.round(performance.now() - startTime),
+          error_type: isControlChar ? 'invalid_control_char' : 'empty_name',
+          trace_id: trace.traceContext.traceId,
+        });
+        return createErrorResponse(
+          'INVALID_INPUT',
+          isControlChar
+            ? '検索する法人名に制御文字は指定できません。'
+            : '検索する法人名を指定してください。',
+        );
+      }
+      const trimmed = sanitizedInput.sanitized;
       const queryKey = `${trimmed}|${prefecture ?? ''}`;
 
       // カーソルが指定されている場合、構文・上限・クエリ一致の事前検証
@@ -201,11 +219,13 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
           return createErrorResponse('INTERNAL_ERROR', 'Database provider is not initialized');
         }
 
-        const dbResult = await deps.dbProvider.searchByName(name, prefecture, cursor, limit);
+        const dbResult = await deps.dbProvider.searchByName(trimmed, prefecture, cursor, limit);
         if (!dbResult.ok) {
           const err = dbResult.error;
-          deps.logger.error('tool_access', {
+          const logFn = err.code === 'INVALID_INPUT' ? deps.logger.warn : deps.logger.error;
+          logFn('tool_access', {
             tool: 'search_corporate_by_name',
+            ...(err.code === 'INVALID_INPUT' ? { count: 0 } : {}),
             duration_ms: Math.round(performance.now() - startTime),
             error_type: err.code,
             trace_id: trace.traceContext.traceId,
@@ -258,8 +278,8 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
 
         const firstLine =
           val.results.length === 0
-            ? `「${name}」に一致する法人は見つかりませんでした。`
-            : `「${name}」の検索結果です${countText}。`;
+            ? `「${trimmed}」に一致する法人は見つかりませんでした。`
+            : `「${trimmed}」の検索結果です${countText}。`;
 
         const hasOutdated = val.results.some((r) => r.address_may_be_outdated);
         const summary = [
@@ -289,7 +309,7 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
       let apiResult: Awaited<ReturnType<NtaClient['searchByName']>>;
       try {
         apiResult = await deps.ntaClient.searchByName({
-          name,
+          name: trimmed,
           mode: '1', // 前方一致
           target: '1', // JIS1-2水準あいまい検索
           ...(prefecture !== undefined && { address: prefecture }),
@@ -436,7 +456,7 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
 
       const hasOutdated = results.some((r) => r.address_may_be_outdated);
       const summary = [
-        `「${name}」の検索結果です（全 ${totalCount} 件中 ${results.length} 件を表示）。`,
+        `「${trimmed}」の検索結果です（全 ${totalCount} 件中 ${results.length} 件を表示）。`,
         ...(hasOutdated
           ? ['※登記上の所在地の表記が、住居表示の実施等により現在の住所と異なる可能性があります。']
           : []),

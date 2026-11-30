@@ -10,7 +10,7 @@
  * DI seam: fetchImpl でテスト時差替え可能
  */
 
-import { NtaApiError } from '../lib/errors.js';
+import { NtaApiError, redactSensitiveQuerySecrets } from '../lib/errors.js';
 import { Result } from '../lib/result.js';
 import { TokenBucket } from './rate-limiter.js';
 import { parseNtaCsv, type ParsedNtaResponse } from './csv-parser.js';
@@ -119,7 +119,8 @@ export function createNtaClient(config: NtaClientConfig): NtaClient {
 
       if (!res.ok) {
         const body = await res.text().catch(() => '');
-        return Result.err(NtaApiError.fromHttpStatus(res.status, body));
+        const safeBody = redactSensitiveQuerySecrets(body, [config.applicationId]);
+        return Result.err(NtaApiError.fromHttpStatus(res.status, safeBody));
       }
 
       limiter.resetBackoff();

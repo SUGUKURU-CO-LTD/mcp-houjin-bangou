@@ -9,9 +9,14 @@
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { applyOldToNew, normalizeCompanyName, type KindHint } from '../domain/normalizer.js';
+import {
+  applyOldToNew,
+  normalizeCompanyName,
+  sanitizeCompanyNameInput,
+  type KindHint,
+} from '../domain/normalizer.js';
 import { getToolAnnotations } from '../domain/tool-annotations.js';
-import { createSuccessResponse } from '../lib/tool-response.js';
+import { createErrorResponse, createSuccessResponse } from '../lib/tool-response.js';
 
 const InputSchema = z
   .object({
@@ -89,11 +94,23 @@ export function registerNormalizeCompanyNameTool(server: McpServer): void {
     },
     async (args) => {
       const { raw_name } = args;
+      const sanitizedInput = sanitizeCompanyNameInput(raw_name);
+      if (!sanitizedInput.ok) {
+        return createErrorResponse(
+          'INVALID_INPUT',
+          sanitizedInput.reason === 'control_char'
+            ? '企業名に制御文字は指定できません。'
+            : '正規化する企業名を指定してください。',
+        );
+      }
       const result = normalizeCompanyName(raw_name);
 
       const topCandidate = result.normalized_candidates[0];
-      const legalType = topCandidate ? (KIND_HINT_TO_LABEL[topCandidate.kind_hint] ?? null) : null;
-      const rawCoreName = result.extracted_core_name || raw_name.trim().normalize('NFKC');
+      if (!topCandidate) {
+        return createErrorResponse('INVALID_INPUT', '正規化する企業名を指定してください。');
+      }
+      const legalType = KIND_HINT_TO_LABEL[topCandidate.kind_hint] ?? null;
+      const rawCoreName = result.extracted_core_name || sanitizedInput.sanitized.normalize('NFKC');
       const searchQueryOptimized = applyOldToNew(rawCoreName);
 
       // (株) などの略称を正式名称に展開した商号を生成（汎用区分ラベルは上書きしない）

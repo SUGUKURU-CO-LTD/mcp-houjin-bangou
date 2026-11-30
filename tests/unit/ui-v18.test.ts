@@ -648,6 +648,32 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
         expect(searchText).not.toContain('is not built yet');
         expect(searchText).toContain('data-default-mode="search-results"');
       }
+
+      // Verify exact SHA-256 CSP hash integrity for BOTH resources (ensuring specialization never breaks hashes)
+      if (hasBuiltShared) {
+        for (const html of [cardText, searchText]) {
+          const cspMatch = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i.exec(
+            html,
+          );
+          expect(cspMatch?.[1]).toBeDefined();
+          const cspVal = cspMatch?.[1] ?? '';
+          for (const tag of ['script', 'style'] as const) {
+            const openMatches = [...html.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'gi'))];
+            const closeMatches = [...html.matchAll(new RegExp(`</${tag}\\s*>`, 'gi'))];
+            expect(openMatches.length).toBeGreaterThan(0);
+            expect(openMatches.length).toBe(closeMatches.length);
+            for (let i = 0; i < openMatches.length; i++) {
+              const open = openMatches[i];
+              const close = closeMatches[i];
+              if (!open || !close || open.index === undefined || close.index === undefined) {
+                continue;
+              }
+              const body = html.slice(open.index + open[0].length, close.index);
+              expect(cspVal).toContain(`'sha256-${sha256Base64(body)}'`);
+            }
+          }
+        }
+      }
     } finally {
       process.chdir(originalCwd);
       fs.rmSync(tempDir, { recursive: true, force: true });

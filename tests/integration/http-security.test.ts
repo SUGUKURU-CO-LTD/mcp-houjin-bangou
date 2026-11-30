@@ -108,6 +108,23 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
       expect(exposed).toContain('MCP-Protocol-Version');
       expect(exposed).toContain('Mcp-Session-Id');
       expect(exposed).toContain('Retry-After');
+
+      // OPTIONS /mcp プリフライトは許可メソッドを POST, OPTIONS のみに限定して返す
+      const preflightRes = await fetch(`${baseUrl}/mcp`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://claude.ai',
+          'Access-Control-Request-Method': 'POST',
+        },
+      });
+      expect(preflightRes.status).toBe(204);
+      expect(preflightRes.headers.get('access-control-allow-origin')).toBe('https://claude.ai');
+      const allowMethods = preflightRes.headers.get('access-control-allow-methods') ?? '';
+      expect(allowMethods).toContain('POST');
+      expect(allowMethods).toContain('OPTIONS');
+      expect(allowMethods).not.toContain('DELETE');
+      expect(allowMethods).not.toContain('PUT');
+      expect(allowMethods).not.toContain('GET');
     });
 
     it('ALLOWED_ORIGINS に含まれない不正な Origin ヘッダーは /mcp で HTTP 403 を返し、公開ディスカバリ・ヘルスチェックは参照可能とする', async () => {
@@ -325,6 +342,29 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
       expect(blocked.allowed).toBe(false);
       expect(blocked.retryAfterSeconds).toBe(1);
       expect(limiter.consume('203.0.113.1', 2001).allowed).toBe(true);
+    });
+
+    it('IpRateLimiter が大量の異なる IP フラッド時でも maxBuckets 上限内にメモリを有界化し、期限切れを掃除する', () => {
+      const limiter = new IpRateLimiter({ windowMs: 1000, maxRequests: 1, maxBuckets: 4 });
+      for (let i = 1; i <= 10; i++) {
+        expect(limiter.consume(`198.51.100.${i}`, 1000).allowed).toBe(true);
+        expect(limiter.size).toBeLessThanOrEqual(4);
+      }
+      expect(limiter.size).toBe(4);
+      // 直近に残っている IP (198.51.100.10) は同一ウィンドウ内で制限される
+      expect(limiter.consume('198.51.100.10', 1000).allowed).toBe(false);
+      // ウィンドウ経過後の新規 IP で期限切れバケットが掃除される
+      expect(limiter.consume('203.0.113.99', 2500).allowed).toBe(true);
+      expect(limiter.size).toBe(1);
+
+      // maxBuckets に NaN/0 が渡されてもデフォルト上限へフォールバックし例外・無制限化しない
+      const safeLimiter = new IpRateLimiter({
+        windowMs: 1000,
+        maxRequests: 1,
+        maxBuckets: Number.NaN,
+      });
+      expect(safeLimiter.consume('198.51.100.1', 1000).allowed).toBe(true);
+      expect(safeLimiter.size).toBe(1);
     });
   });
 

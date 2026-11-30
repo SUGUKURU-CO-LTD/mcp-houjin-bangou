@@ -822,5 +822,90 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
       expect(allReturnedNumbers).toHaveLength(allDataset.length);
       expect(new Set(allReturnedNumbers).size).toBe(allDataset.length);
     });
+
+    it('空白・ゼロ幅文字・異体字セレクタのみ・制御文字 (NUL 含む) の検索語は DB を一切叩かず INVALID_INPUT を返すこと', async () => {
+      let queryCount = 0;
+      const zeroTouchDb = {
+        select: () => {
+          queryCount++;
+          throw new Error('Must not touch DB at all (not even dataset_versions) for invalid name');
+        },
+      } as unknown as DbClient;
+
+      const provider = new DbCorporateDataProvider(zeroTouchDb);
+      for (const invalid of [
+        '   ',
+        '\u3000',
+        '\t\n ',
+        '\u200B',
+        '\uFEFF',
+        '\uFE0F',
+        '\u{E0100}',
+        '\u0000',
+        'トヨタ\u0000自動車',
+        '\u0007',
+      ]) {
+        const res = await provider.searchByName(invalid);
+        expect(res.ok).toBe(false);
+        if (!res.ok) {
+          expect(res.error.code).toBe('INVALID_INPUT');
+        }
+      }
+      expect(queryCount).toBe(0);
+    });
+
+    it('Stage 1 ヒット後に Stage 2 がタイムアウトして縮退返却した場合は total_count を null（不明）とすること', async () => {
+      let callCount = 0;
+      const stage1OnlyRecord = {
+        ...mockCorporateData[0],
+        corporateNumber: '9340001026142',
+        name: 'スグクル株式会社',
+      };
+      const partialTimeoutDb = {
+        select: (fields?: unknown) => ({
+          from: () => ({
+            where: () => {
+              if (fields && typeof fields === 'object' && 'dataAsOf' in (fields as object)) {
+                return {
+                  orderBy: () => ({
+                    limit: () => Promise.resolve([{ id: 1, dataAsOf: currentDataAsOf }]),
+                  }),
+                };
+              }
+              callCount++;
+              if (callCount === 1) {
+                // Stage 1 succeeds with 1 exact match
+                return {
+                  orderBy: () => ({
+                    limit: () => ({
+                      offset: () => Promise.resolve([stage1OnlyRecord]),
+                    }),
+                  }),
+                };
+              }
+              // Stage 2 times out with PostgreSQL 57014
+              const timeoutErr = new Error('canceling statement due to statement timeout');
+              (timeoutErr as unknown as { code: string }).code = '57014';
+              return {
+                orderBy: () => ({
+                  limit: () => ({
+                    offset: () => Promise.reject(timeoutErr),
+                  }),
+                }),
+              };
+            },
+          }),
+        }),
+      } as unknown as DbClient;
+
+      const provider = new DbCorporateDataProvider(partialTimeoutDb);
+      const res = await provider.searchByName('スグクル', undefined, undefined, 10);
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.value.results).toHaveLength(1);
+      expect(res.value.results[0]?.corporate_number).toBe('9340001026142');
+      expect(res.value.total_count).toBeNull();
+      expect(res.value.next_cursor).toBeNull();
+    });
   });
 });

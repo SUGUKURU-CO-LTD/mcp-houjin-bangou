@@ -36,8 +36,24 @@ describe('GET /.well-known/openai-apps-challenge (Linear SLA2-329)', () => {
       const res = await fetch(`${baseUrl}/.well-known/openai-apps-challenge`);
       expect(res.status).toBe(200);
       expect(res.headers.get('content-type')).toMatch(/^text\/plain/);
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
       const text = await res.text();
       expect(text).toBe(token);
+    } finally {
+      await close();
+    }
+  });
+
+  it('OPENAI_APPS_CHALLENGE_TOKEN に前後空白や改行が含まれていても trim して返す', async () => {
+    const { baseUrl, close } = await startTestServer({
+      openaiAppsChallengeToken: '  challenge-token-trimmed\n',
+    });
+
+    try {
+      const res = await fetch(`${baseUrl}/.well-known/openai-apps-challenge`);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('challenge-token-trimmed');
     } finally {
       await close();
     }
