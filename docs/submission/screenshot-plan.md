@@ -30,7 +30,7 @@
 |---|---|---|---|---|---|
 | **1** | 法人詳細カード (Active) | `lookup_corporate_by_number` (`ui://corporate-card/mcp-app.html`) | スグクル株式会社 (`9340001026142`)。マスタ用一括コピー・インボイス照合ボタン表示 | Claude または ChatGPT | `corporate-card-active.png` |
 | **2** | 法人詳細カード (Closed → 承継先) | `lookup_corporate_by_number` (`ui://corporate-card/mcp-app.html`) | 合併による閉鎖法人：ヤフー株式会社 (`3010001200818`) → 承継先 ＬＩＮＥヤフー株式会社 (`4010401039979`) へのドリルダウン表示 | Claude または ChatGPT | `corporate-card-closed.png` |
-| **3** | 法人名検索結果テーブル | `search_corporate_by_name` (`ui://search-results/mcp-app.html`) | 商号「スグクル」または表記ゆれ「Apple Japan」「野村証券」等の検索結果一覧 | Claude または ChatGPT | `search-results-table.png` |
+| **3** | 法人名検索結果テーブル | `search_corporate_by_name` (`ui://search-results/mcp-app.html`) | 商号「スグクル」（全国に登記中 3 社が存在するため、鹿児島本社 `9340001026142` を確定表示したい場合は `鹿児島県` / `prefecture: "46"` を併記）または表記ゆれ「Apple Japan」「野村証券」等の検索結果一覧 | Claude または ChatGPT | `search-results-table.png` |
 | **4** | インボイス確認カード (UI カード) | `lookup_invoice_issuer` (`ui://corporate-card/mcp-app.html`) | 登録番号 `T9340001026142`（法人・登録有効、基準日 `reference_date` 指定あり）のインタラクティブカードおよび税務免責事項 | Claude または ChatGPT | `invoice-issuer-card.png` |
 | **5** | エージェント対話ワークフロー | Prompt `company-master-record` または `invoice-verification-check` | 商号・T番号入力から正規化・検索・法人詳細・インボイス照合までの一連の対話 | Claude または ChatGPT | `chat-master-workflow.png` |
 | **6** | UI 非対応環境フォールバック | 全ツール（CLI / ヘッドレス） | ターミナルまたは MCP Inspector のテキスト / `structuredContent` JSON 出力 | ターミナル (CLI) / Inspector | `headless-fallback-cli.png` |
@@ -100,13 +100,14 @@ pnpm build
      > 「法人番号 3010001200818 の法人情報を照会してください。」
      - ヤフー株式会社（閉鎖・合併による解散等）のカードに承継先法人番号 `4010401039979` および「承継先法人を照会 →」ボタンが表示されている状態（またはクリック後に ＬＩＮＥヤフー株式会社 へ遷移した状態）をキャプチャ。
    - **画面 3（検索結果テーブル）**:
-     > 「法人名『スグクル』で法人を検索してください。」
+     > 「法人名『スグクル』で法人を検索してください。」（または鹿児島本社 `9340001026142` のみを確定表示する場合は「鹿児島県の法人名『スグクル』を検索してください（`prefecture: "46"`）」）
+     - ※全国に商号に「スグクル」を含む登記中法人が 3 社存在し、本サーバーの検索ランキングは公開データ準拠の中立設計（特定企業の優遇なし）としています。鹿児島本社（`9340001026142`）を確実に特定したいデモ・撮影では `鹿児島県`（`prefecture: "46"`）または法人番号 `9340001026142` を明示してください。
      - 表示された `search-results` テーブル、状態フィルタピル、ページネーション表示、フッターの出典表示が美しく収まるようにキャプチャ。
    - **画面 4（インボイス確認カード）**:
      > 「適格請求書発行事業者番号 T9340001026142 が 2026-10-01 時点で有効か確認してください。」
      - `lookup_invoice_issuer` が `ui://corporate-card/mcp-app.html` でカード描画され、登録状態・基準日判定・基準日ピッカー・法人詳細リンク・出典および税務免責事項が表示されていることをキャプチャ。
    - **画面 5（対話ワークフロー）**:
-     > プロンプト `company-master-record` または `invoice-verification-check` を選択し、「スグクル株式会社」／`T9340001026142` で実行。
+     > プロンプト `company-master-record` または `invoice-verification-check` を選択し、「スグクル株式会社（鹿児島県 / `9340001026142`）」／`T9340001026142` で実行。
 
 #### パターン B: ChatGPT (Developer Mode) 実機環境での検証・撮影
 1. ChatGPT の **Settings → Apps & Connectors**（Developer Mode 有効）から `https://houjin.mcp.sugu-kuru.co.jp/mcp` を登録します（認証なし）。
@@ -137,7 +138,7 @@ OpenAI ChatGPT Apps Directory の審査では、**エンドツーエンドの短
 
 ### 5.1 Video Walkthrough 収録構成（目安 90〜120 秒）
 1. **接続確認（0:00〜0:15）**: ChatGPT Apps & Connectors で `https://houjin.mcp.sugu-kuru.co.jp/mcp` が接続済み（認証不要・Read-Only）であることを表示。
-2. **法人名検索 → 詳細カード遷移（0:15〜0:45）**: 「Apple Japan または スグクル株式会社の法人番号を調べて」→ `search_corporate_by_name` のテーブル描画 → 行クリックで `lookup_corporate_by_number` カードへ遷移 → 「マスタ登録用に一括コピー」実行。
+2. **法人名検索 → 詳細カード遷移（0:15〜0:45）**: 「Apple Japan または 鹿児島県のスグクル株式会社（`prefecture: "46"` / 法人番号 `9340001026142`）の法人番号を調べて」→ `search_corporate_by_name` のテーブル描画 → 行クリックで `lookup_corporate_by_number` カードへ遷移 → 「マスタ登録用に一括コピー」実行。
 3. **合併承継先ドリルダウン（0:45〜1:05）**: 「法人番号 3010001200818 を照会して」→ 閉鎖法人（ヤフー株式会社）カードから承継先 `4010401039979`（ＬＩＮＥヤフー株式会社）へワンクリック遷移。
 4. **インボイス登録・基準日判定（1:05〜1:35）**: 「T9340001026142 が 2026-10-01 時点で適格請求書発行事業者として登録されていたか確認して」→ `lookup_invoice_issuer` カード表示（出典・税務免責事項が明示されていることを確認）。
 5. **エラー耐性の簡易デモ（1:35〜1:50）**: 不正なチェックデジット（例: `1111111111111`）を投げ、安全に構造化エラーで案内されることを確認。

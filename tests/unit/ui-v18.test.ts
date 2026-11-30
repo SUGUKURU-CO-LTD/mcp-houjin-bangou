@@ -494,7 +494,16 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
     expect(textOnlyErr?.message).toBe('チェックデジット不一致');
   });
 
-  it('exposes UI resource metadata (description, zero-network CSP, clipboardWrite permission, prefersBorder: false, and OpenAI widget _meta) on list & read', async () => {
+  it('exposes UI resource metadata (description, zero-network CSP without frameDomains key, clipboardWrite permission, prefersBorder: false, and OpenAI widget _meta) on list & read', async () => {
+    expect(SHARED_UI_META.csp).toEqual({});
+    expect('frameDomains' in (SHARED_UI_META.csp ?? {})).toBe(false);
+    expect('connectDomains' in (SHARED_UI_META.csp ?? {})).toBe(false);
+    expect('resourceDomains' in (SHARED_UI_META.csp ?? {})).toBe(false);
+    expect('baseUriDomains' in (SHARED_UI_META.csp ?? {})).toBe(false);
+    expect(SHARED_UI_META.permissions).toEqual({ clipboardWrite: {} });
+    expect(SHARED_UI_META.prefersBorder).toBe(false);
+    expect(SHARED_OPENAI_WIDGET_CSP).toEqual({ connect_domains: [], resource_domains: [] });
+
     const listed = await client.listResources();
     expect(listed.resources).toHaveLength(2);
     for (const res of listed.resources) {
@@ -502,6 +511,9 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
       expect((res.description ?? '').length).toBeGreaterThan(0);
       const listMeta = res._meta as Record<string, unknown> | undefined;
       expect(listMeta?.['ui']).toEqual(SHARED_UI_META);
+      const listUiCsp = (listMeta?.['ui'] as { csp?: Record<string, unknown> } | undefined)?.csp;
+      expect(listUiCsp).toEqual({});
+      expect(Object.keys(listUiCsp ?? {})).toEqual([]);
       expect(listMeta?.['openai/widgetCSP']).toEqual(SHARED_OPENAI_WIDGET_CSP);
       expect(listMeta?.['openai/widgetPrefersBorder']).toBe(false);
       expect(listMeta?.['openai/widgetDescription']).toBe(res.description);
@@ -509,6 +521,11 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
       const readRes = await client.readResource({ uri: res.uri });
       const firstContent = readRes.contents[0] as { _meta?: Record<string, unknown> } | undefined;
       expect(firstContent?._meta?.['ui']).toEqual(SHARED_UI_META);
+      const readUiCsp = (
+        firstContent?._meta?.['ui'] as { csp?: Record<string, unknown> } | undefined
+      )?.csp;
+      expect(readUiCsp).toEqual({});
+      expect(Object.keys(readUiCsp ?? {})).toEqual([]);
       expect(firstContent?._meta?.['openai/widgetCSP']).toEqual(SHARED_OPENAI_WIDGET_CSP);
       expect(firstContent?._meta?.['openai/widgetPrefersBorder']).toBe(false);
       expect(firstContent?._meta?.['openai/widgetDescription']).toBe(res.description);
@@ -542,6 +559,7 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
 
     const uiFiles = [
       path.join(REPO_ROOT, 'src/ui/shared.ts'),
+      path.join(REPO_ROOT, 'src/ui/clipboard.ts'),
       path.join(REPO_ROOT, 'src/ui/views.ts'),
       path.join(REPO_ROOT, 'src/ui/main.ts'),
       path.join(REPO_ROOT, 'src/ui/corporate-card/main.ts'),
@@ -551,6 +569,7 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
       const code = fs.readFileSync(filePath, 'utf-8');
       expect(code).not.toContain('innerHTML');
       expect(code).not.toContain('insertAdjacentHTML');
+      expect(code).not.toContain('style.cssText');
     }
 
     const sharedMain = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/main.ts'), 'utf-8');

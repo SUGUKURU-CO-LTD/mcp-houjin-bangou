@@ -89,4 +89,29 @@ describe('GET /.well-known/openai-apps-challenge (Linear SLA2-329)', () => {
       await close();
     }
   });
+
+  it('OPTIONS /.well-known/openai-apps-challenge が CORS プリフライトに 204 + Access-Control-Allow-Origin: * を返す', async () => {
+    const { baseUrl, close } = await startTestServer({
+      openaiAppsChallengeToken: 'challenge-token-cors-preflight',
+      allowedOrigins: 'https://chatgpt.com',
+    });
+
+    try {
+      const res = await fetch(`${baseUrl}/.well-known/openai-apps-challenge`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://platform.openai.com',
+          'Access-Control-Request-Method': 'GET',
+        },
+      });
+      expect(res.status).toBe(204);
+      expect(res.headers.get('access-control-allow-origin')).toBe('*');
+      const allowMethods = res.headers.get('access-control-allow-methods') ?? '';
+      expect(allowMethods).toContain('GET');
+      expect(allowMethods).toContain('HEAD');
+      expect(allowMethods).toContain('OPTIONS');
+    } finally {
+      await close();
+    }
+  });
 });
