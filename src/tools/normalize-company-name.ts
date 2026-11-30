@@ -103,28 +103,29 @@ export function registerNormalizeCompanyNameTool(server: McpServer): void {
             : '正規化する企業名を指定してください。',
         );
       }
-      const result = normalizeCompanyName(raw_name);
+      const result = normalizeCompanyName(sanitizedInput.sanitized);
 
       const topCandidate = result.normalized_candidates[0];
       if (!topCandidate) {
         return createErrorResponse('INVALID_INPUT', '正規化する企業名を指定してください。');
       }
       const legalType = KIND_HINT_TO_LABEL[topCandidate.kind_hint] ?? null;
-      const rawCoreName = result.extracted_core_name || sanitizedInput.sanitized.normalize('NFKC');
+      const extractedCore = result.extracted_core_name;
+      const rawCoreName =
+        extractedCore || topCandidate.name || sanitizedInput.sanitized.normalize('NFKC');
       const searchQueryOptimized = applyOldToNew(rawCoreName);
 
-      // (株) などの略称を正式名称に展開した商号を生成（汎用区分ラベルは上書きしない）
-      let normalizedName = topCandidate?.name ?? searchQueryOptimized;
+      // (株) などの略称を正式名称に展開した商号を生成（汎用区分ラベルは上書きせず、法人種別単独入力の二重付与も防ぐ）
+      let normalizedName = topCandidate.name;
       if (
-        topCandidate &&
+        extractedCore &&
         legalType &&
-        rawCoreName &&
         EXPANDABLE_CORPORATE_KIND_HINTS.has(topCandidate.kind_hint)
       ) {
         if (topCandidate.prefix_or_suffix === 'mae_kabu') {
-          normalizedName = `${legalType}${rawCoreName}`;
+          normalizedName = `${legalType}${extractedCore}`;
         } else if (topCandidate.prefix_or_suffix === 'ato_kabu') {
-          normalizedName = `${rawCoreName}${legalType}`;
+          normalizedName = `${extractedCore}${legalType}`;
         }
       }
 

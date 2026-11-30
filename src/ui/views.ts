@@ -1634,6 +1634,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
 
   function renderCurrentState(focusHeading: boolean): void {
     if (root === null || currentState === null) return;
+    clearTimers();
     const nodes: Node[] = [];
     const topBar = createTopBar();
     if (topBar !== null) {

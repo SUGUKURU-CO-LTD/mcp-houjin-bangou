@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-11-30
+
+### Security
+
+- **`Origin` ヘッダー検証の RFC 6454 厳格化（パス・クエリ・フラグメント・ユーザー情報偽装の拒否）**:
+  - `src/lib/http-security.ts` の `normalizeOrigin` でパス・クエリ・フラグメント・ユーザー情報（`https://claude.ai/evil`、`https://attacker@claude.ai` 等）および空白を含む文字列を空文字として拒否し、`createOriginValidationMiddleware` および `src/server.ts` の `/mcp` CORS 検証では末尾スラッシュ付き `Origin` ヘッダーも含め厳格に HTTP `403 Forbidden` を返すよう修正（不正 Origin の `Access-Control-Allow-Origin` 反響を防止）。
+- **Unicode Bidi 制御文字・不可視フィラー文字および `completion/complete` 入力のサニタイズ強化**:
+  - `src/domain/normalizer.ts` の `sanitizeCompanyNameInput` / `normalizeCompanyName` にて Bidi 制御文字（`\u202E` RLO・`\u200E`・`\u200F`・`\u202A`〜`\u202E`・`\u2066`〜`\u2069`・`\u061C`）および不可視フィラー文字（`\u180E`・`\u2061`〜`\u2064`・`\u3164`・`\u115F`・`\u1160`・`\uFFA0`）を除去し、これらのみの入力を `INVALID_INPUT` として拒否。
+  - `src/completion/handler.ts` に文字数上限（企業名 `200` 文字・リスト `2,000` 文字）および `sanitizeCompanyNameInput` 検証を適用。
+
+### Fixed
+
+- **`normalize_company_name` における法人種別単独入力の二重付与バグ修正**:
+  - `src/tools/normalize-company-name.ts` にて `extracted_core_name` が空となる法人種別単独入力（`"株式会社"`・`"(株)"`・`"株式會社"`・`"合同会社"` 等）が `"株式会社株式会社"` や `"株式会社(株)"` に二重展開される不具合を修正し、正式法人格単体（例: `"株式会社"`）へ正しく正規化。
+- **改行・タブを含む企業名入力の空白正規化**:
+  - `src/domain/normalizer.ts` の `sanitizeCompanyNameInput` / `normalizeCompanyName` にて `\r`・`\n`・`\t`・`\u2028`・`\u2029` を単一の半角空白へ正規化し、複数行コピー由来の `"トヨタ\n自動車"` 等が `search_corporate_by_name` や `normalize_company_name` で正常にヒット・正規化されるよう修正。
+- **MCP Apps UI 再描画時のコピー通知タイマー解放**:
+  - `src/ui/views.ts` の `renderCurrentState` 先頭で `clearTimers()` を呼び出し、フィルタ切替や表示モード切替時にデタッチ済みコピーボタンの遅延タイマーが残存しないよう改善。
+
 ## [1.1.3] - 2026-11-30
 
 ### Security
