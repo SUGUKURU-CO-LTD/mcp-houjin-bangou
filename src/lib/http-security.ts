@@ -18,6 +18,14 @@ import type { Request, Response, NextFunction, RequestHandler } from 'express';
 export const RATE_LIMIT_ERROR_MESSAGE =
   '利用上限（レート制限）に達しました。しばらく待ってから再試行してください。';
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 /**
  * Origin 文字列を正規化する（小文字化・任意で末尾スラッシュ除去）。
  * RFC 6454 の origin 形式 (`scheme://host[:port]`) に違反するパス・クエリ・フラグメント・
@@ -28,7 +36,7 @@ export function normalizeOrigin(origin: string, allowTrailingSlash = true): stri
   if (!rawTrimmed || rawTrimmed.toLowerCase() === 'null') {
     return '';
   }
-  const trimmed = allowTrailingSlash ? rawTrimmed.replace(/\/+$/, '') : rawTrimmed;
+  const trimmed = allowTrailingSlash ? stripTrailingSlashes(rawTrimmed) : rawTrimmed;
   if (
     !trimmed ||
     trimmed.includes('?') ||
