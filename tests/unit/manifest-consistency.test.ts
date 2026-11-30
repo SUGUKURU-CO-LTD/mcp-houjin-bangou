@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { VERSION, SERVER_NAME } from '../../src/version.js';
 import {
@@ -140,6 +140,14 @@ describe('Manifest & Metadata Consistency', () => {
     const author = pluginJson.author as Record<string, unknown>;
     expect(author.email).toBeUndefined();
     expect(String(pluginJson.description ?? '')).not.toContain('公式');
+
+    const suggestedPrompts = pluginJson.suggestedPrompts as string[];
+    expect(Array.isArray(suggestedPrompts)).toBe(true);
+    expect(suggestedPrompts.length).toBeGreaterThanOrEqual(1);
+    expect(suggestedPrompts.length).toBeLessThanOrEqual(3);
+
+    const rulesDirFiles = readdirSync(resolve(process.cwd(), 'rules')).sort();
+    expect(rulesDirFiles).toEqual(['AGENTS.md']);
 
     const agyEntry = agyMcpConfig.mcpServers['houjin-bangou'];
     expect(agyEntry?.url).toBe(`${PUBLIC_BASE_URL}/mcp`);
