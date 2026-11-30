@@ -26,6 +26,20 @@ export const SHARED_UI_META: McpUiResourceMeta = {
   prefersBorder: false,
 };
 
+export const SHARED_OPENAI_WIDGET_CSP = {
+  connect_domains: [] as string[],
+  resource_domains: [] as string[],
+};
+
+function buildUiResourceMeta(description: string): Record<string, unknown> {
+  return {
+    ui: SHARED_UI_META,
+    'openai/widgetCSP': SHARED_OPENAI_WIDGET_CSP,
+    'openai/widgetPrefersBorder': false,
+    'openai/widgetDescription': description,
+  };
+}
+
 const SHARED_DIST_HTML_PATH = fileURLToPath(new URL('../../dist/ui/mcp-app.html', import.meta.url));
 
 const UI_RESOURCES = [
@@ -81,6 +95,7 @@ function specializeSharedBundleHtml(
 
 export function registerUiResources(server: McpServer): void {
   for (const resource of UI_RESOURCES) {
+    const resourceMeta = buildUiResourceMeta(resource.description);
     registerAppResource(
       server,
       resource.name,
@@ -88,9 +103,7 @@ export function registerUiResources(server: McpServer): void {
       {
         description: resource.description,
         mimeType: RESOURCE_MIME_TYPE,
-        _meta: {
-          ui: SHARED_UI_META,
-        },
+        _meta: resourceMeta,
       },
       async () => {
         let html = htmlCache.get(resource.uri);
@@ -116,9 +129,7 @@ export function registerUiResources(server: McpServer): void {
               uri: resource.uri,
               mimeType: RESOURCE_MIME_TYPE,
               text: html,
-              _meta: {
-                ui: SHARED_UI_META,
-              },
+              _meta: resourceMeta,
             },
           ],
         };

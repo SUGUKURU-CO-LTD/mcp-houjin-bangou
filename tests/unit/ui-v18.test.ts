@@ -13,7 +13,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { registerAllTools } from '../../src/tools/index.js';
 import { registerAllResources } from '../../src/resources/index.js';
-import { SHARED_UI_META } from '../../src/resources/ui-resources.js';
+import { SHARED_OPENAI_WIDGET_CSP, SHARED_UI_META } from '../../src/resources/ui-resources.js';
 import type { NtaClient } from '../../src/api/nta-client.js';
 import { createMcpLogger } from '../../src/lib/mcp-logger.js';
 import { Result } from '../../src/lib/result.js';
@@ -494,18 +494,25 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
     expect(textOnlyErr?.message).toBe('チェックデジット不一致');
   });
 
-  it('exposes UI resource metadata (description, zero-network CSP, clipboardWrite permission, prefersBorder: false) on list & read', async () => {
+  it('exposes UI resource metadata (description, zero-network CSP, clipboardWrite permission, prefersBorder: false, and OpenAI widget _meta) on list & read', async () => {
     const listed = await client.listResources();
     expect(listed.resources).toHaveLength(2);
     for (const res of listed.resources) {
       expect(typeof res.description).toBe('string');
       expect((res.description ?? '').length).toBeGreaterThan(0);
-      expect((res._meta as { ui?: unknown } | undefined)?.ui).toEqual(SHARED_UI_META);
-    }
+      const listMeta = res._meta as Record<string, unknown> | undefined;
+      expect(listMeta?.['ui']).toEqual(SHARED_UI_META);
+      expect(listMeta?.['openai/widgetCSP']).toEqual(SHARED_OPENAI_WIDGET_CSP);
+      expect(listMeta?.['openai/widgetPrefersBorder']).toBe(false);
+      expect(listMeta?.['openai/widgetDescription']).toBe(res.description);
 
-    const readCard = await client.readResource({ uri: 'ui://corporate-card/mcp-app.html' });
-    const firstContent = readCard.contents[0] as { _meta?: { ui?: unknown } } | undefined;
-    expect(firstContent?._meta?.ui).toEqual(SHARED_UI_META);
+      const readRes = await client.readResource({ uri: res.uri });
+      const firstContent = readRes.contents[0] as { _meta?: Record<string, unknown> } | undefined;
+      expect(firstContent?._meta?.['ui']).toEqual(SHARED_UI_META);
+      expect(firstContent?._meta?.['openai/widgetCSP']).toEqual(SHARED_OPENAI_WIDGET_CSP);
+      expect(firstContent?._meta?.['openai/widgetPrefersBorder']).toBe(false);
+      expect(firstContent?._meta?.['openai/widgetDescription']).toBe(res.description);
+    }
   });
 
   it('verifies UI fixtures match view models', () => {

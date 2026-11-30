@@ -88,7 +88,7 @@ export type LookupByNumberInput = z.infer<typeof InputSchema>;
 export type LookupByNumberOutput = z.infer<typeof OutputSchema>;
 
 const DESCRIPTION_JA =
-  '13桁の法人番号を指定して、国税庁が公表している法人の基本3情報（名称・所在地・法人番号）と、法人種別・更新年月日・閉鎖の有無（合併等がある場合は承継先法人番号を含む）を返します。データの時点を併せて返します。';
+  "13桁の法人番号を指定して、国税庁が公表している法人の基本3情報（名称・所在地・法人番号）と、法人種別・更新年月日・閉鎖の有無（合併等がある場合は承継先法人番号を含む）を返します。データの時点を併せて返します。 / Look up a Japanese corporation's published NTA details (official name, address, legal type, update date, active/closed status, and merger successor number) by its 13-digit corporate number.";
 
 export interface LookupByNumberDeps {
   ntaClient?: NtaClient;

@@ -39,7 +39,7 @@ export type ValidateCorporateNumberInput = z.infer<typeof InputSchema>;
 export type ValidateCorporateNumberOutput = z.infer<typeof OutputSchema>;
 
 const DESCRIPTION_JA =
-  '13桁の法人番号の形式およびモジュラス9（ウェイト1-2方式）によるチェックデジットをローカルで検証します（外部通信なし）。チェックデジットが正しくても、その法人が実在することは確認しません。';
+  "13桁の法人番号の形式およびモジュラス9（ウェイト1-2方式）によるチェックデジットをローカルで検証します（外部通信なし）。チェックデジットが正しくても、その法人が実在することは確認しません。 / Offline-validate a 13-digit Japanese corporate number's format and Modulus 9 (weight 1-2) check digit without external network calls or verifying company existence.";
 
 export function registerValidateCheckDigitTool(server: McpServer): void {
   const annotations = getToolAnnotations('validate_corporate_number', 'web-api');
