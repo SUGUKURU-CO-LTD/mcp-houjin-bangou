@@ -55,7 +55,7 @@ This document publishes the prompt injection and MCP threat defense design of `@
 
 - **すべての出力を構造化 JSON（`structuredContent`）および定型テキスト要約としてシリアライズ**し、生の HTML をツール応答に含めない。
 - **MCP Apps UI Resource（`ui://corporate-card/mcp-app.html`, `ui://search-results/mcp-app.html`）では `document.createElement` と `textContent` のみを使用し、`innerHTML` / `insertAdjacentHTML` を一切使用しない**（単体テスト `tests/unit/ui-v18.test.ts` でも静的検査）。
-- **厳格な SHA-256 CSP と Air-Gapped Iframe 設定**: `scripts/compute-csp-hashes.ts` によりインラインスクリプト・スタイルの SHA-256 ハッシュのみを許可し、`connect-src 'none'`, `frame-src 'none'`, `object-src 'none'`、および `_meta.ui.csp`（`resourceDomains: []`, `connectDomains: []`）を強制。
+- **厳格な SHA-256 CSP と Air-Gapped Iframe 設定**: `scripts/compute-csp-hashes.ts` によりインラインスクリプト・スタイルの SHA-256 ハッシュのみを許可し、`connect-src 'none'`, `frame-src 'none'`, `object-src 'none'`、および `_meta.ui.csp`（`{}`：外部ドメイン許可キーなしによる deny-all）・`'openai/widgetCSP'`（`connect_domains: []`, `resource_domains: []`）を強制。
 - **すべての照会結果に `data_as_of` と国税庁利用規約準拠の `attribution` 文字列を必須付与**し、情報の出所とデータ時点を検証可能にする。
 
 ### 5. Confused Deputy, Enumeration & Log Leakage

@@ -87,8 +87,25 @@ async function main(): Promise<void> {
     };
     const catRes = await fetch(`${endpoint}/.well-known/ai-catalog.json`);
     if (!catRes.ok) throw new Error(`AI Catalog HTTP ${catRes.status}`);
+    const challengePreflight = await fetch(`${endpoint}/.well-known/openai-apps-challenge`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://platform.openai.com',
+        'Access-Control-Request-Method': 'GET',
+      },
+    });
+    if (challengePreflight.status !== 204) {
+      throw new Error(
+        `OPTIONS /.well-known/openai-apps-challenge returned HTTP ${challengePreflight.status}`,
+      );
+    }
+    if (challengePreflight.headers.get('access-control-allow-origin') !== '*') {
+      throw new Error(
+        `OPTIONS /.well-known/openai-apps-challenge missing Access-Control-Allow-Origin: *`,
+      );
+    }
     ok(
-      'server card + ai-catalog',
+      'server card + ai-catalog + challenge CORS',
       `${json.name} v${json.version} — ${json.primitives.tools.length} tools, ${json.primitives.resources.length} resources, ${json.primitives.resource_templates.length} templates`,
     );
   } catch (e) {
@@ -172,13 +189,27 @@ async function main(): Promise<void> {
     const uris = r.resources.map((x) => x.uri).join(', ');
     for (const resource of r.resources) {
       const meta = resource._meta;
+      const uiMeta = meta?.['ui'] as { csp?: Record<string, unknown> } | undefined;
+      if (!uiMeta?.csp || typeof uiMeta.csp !== 'object') {
+        throw new Error(`${resource.uri} missing _meta.ui.csp`);
+      }
+      if ('frameDomains' in uiMeta.csp) {
+        throw new Error(`${resource.uri} must omit frameDomains from _meta.ui.csp`);
+      }
+      for (const [key, val] of Object.entries(uiMeta.csp)) {
+        if (Array.isArray(val) && val.length > 0) {
+          throw new Error(`${resource.uri} _meta.ui.csp.${key} must not allow external domains`);
+        }
+      }
       const widgetCsp = meta?.['openai/widgetCSP'] as
         { connect_domains?: unknown; resource_domains?: unknown } | undefined;
       if (
         !Array.isArray(widgetCsp?.connect_domains) ||
-        !Array.isArray(widgetCsp?.resource_domains)
+        widgetCsp.connect_domains.length > 0 ||
+        !Array.isArray(widgetCsp?.resource_domains) ||
+        widgetCsp.resource_domains.length > 0
       ) {
-        throw new Error(`${resource.uri} missing openai/widgetCSP`);
+        throw new Error(`${resource.uri} openai/widgetCSP must declare empty domain arrays`);
       }
       if (meta?.['openai/widgetPrefersBorder'] !== false) {
         throw new Error(`${resource.uri} openai/widgetPrefersBorder must be false`);
@@ -187,7 +218,10 @@ async function main(): Promise<void> {
         throw new Error(`${resource.uri} openai/widgetDescription mismatch`);
       }
     }
-    ok('resources/list', `${r.resources.length}: ${uris} (OpenAI widget _meta verified)`);
+    ok(
+      'resources/list',
+      `${r.resources.length}: ${uris} (air-gapped CSP + OpenAI widget _meta verified)`,
+    );
   } catch (e) {
     bad('resources/list', e instanceof Error ? e.message : String(e));
   }
@@ -346,6 +380,13 @@ async function main(): Promise<void> {
       if (!first.text.includes('http-equiv="Content-Security-Policy"')) {
         throw new Error('missing Content-Security-Policy meta tag');
       }
+      const uiMeta = first._meta?.['ui'] as { csp?: Record<string, unknown> } | undefined;
+      if (!uiMeta?.csp || typeof uiMeta.csp !== 'object') {
+        throw new Error('missing _meta.ui.csp on readResource');
+      }
+      if ('frameDomains' in uiMeta.csp) {
+        throw new Error('readResource must omit frameDomains from _meta.ui.csp');
+      }
       if (first._meta?.['openai/widgetPrefersBorder'] !== false) {
         throw new Error('missing openai/widgetPrefersBorder: false on readResource');
       }
@@ -353,9 +394,11 @@ async function main(): Promise<void> {
         { connect_domains?: unknown; resource_domains?: unknown } | undefined;
       if (
         !Array.isArray(widgetCsp?.connect_domains) ||
-        !Array.isArray(widgetCsp?.resource_domains)
+        widgetCsp.connect_domains.length > 0 ||
+        !Array.isArray(widgetCsp?.resource_domains) ||
+        widgetCsp.resource_domains.length > 0
       ) {
-        throw new Error('missing openai/widgetCSP on readResource');
+        throw new Error('missing empty-array openai/widgetCSP on readResource');
       }
       ok(`resources/read ${uri}`, `mimeType=${first.mimeType}, bytes=${first.text.length}`);
     } catch (e) {

@@ -14,6 +14,12 @@ import {
   type McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps';
 import {
+  attemptClipboardCopy,
+  closeManualCopyPanel,
+  openManualCopyPanel,
+  type DocumentWithPermissionsPolicy,
+} from './clipboard';
+import {
   buildCorporateCardViewModel,
   buildCorporateMasterCopyText,
   buildInvoiceCardViewModel,
@@ -198,45 +204,40 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     }
   }
 
-  function legacyCopyText(text: string): boolean {
-    const field = document.createElement('textarea');
-    field.value = text;
-    field.setAttribute('readonly', '');
-    field.style.position = 'fixed';
-    field.style.insetBlockStart = '0';
-    field.style.opacity = '0';
-    field.style.pointerEvents = 'none';
-    document.body.appendChild(field);
-    field.select();
-    try {
-      return document.execCommand('copy');
-    } catch {
-      return false;
-    } finally {
-      field.remove();
-    }
-  }
+  const copyTipTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
-  function reportCopyOutcome(button: HTMLButtonElement, tip: HTMLElement, ok: boolean): void {
+  function clearButtonCopyState(button: HTMLButtonElement, tip: HTMLElement): void {
+    const prevTimer = copyTipTimers.get(button);
+    if (prevTimer !== undefined) {
+      clearTimeout(prevTimer);
+      activeTimers.delete(prevTimer);
+      copyTipTimers.delete(button);
+    }
     button.removeAttribute('data-copied');
     button.removeAttribute('data-failed');
-    let msg = ok ? 'コピーしました' : 'コピー失敗';
+    tip.textContent = '';
+  }
+
+  function reportCopySuccess(button: HTMLButtonElement, tip: HTMLElement): void {
+    clearButtonCopyState(button, tip);
+    let msg = 'コピーしました';
     if (msg === lastAnnouncedCopyMessage) {
       msg += '\u00A0';
     }
     lastAnnouncedCopyMessage = msg;
-    tip.textContent = '';
-    button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+    button.setAttribute('data-copied', '');
     requestAnimationFrame(() => {
       tip.textContent = msg;
     });
     const timer = setTimeout(() => {
       activeTimers.delete(timer);
+      copyTipTimers.delete(button);
       button.removeAttribute('data-copied');
       button.removeAttribute('data-failed');
       tip.textContent = '';
     }, 2000);
     activeTimers.add(timer);
+    copyTipTimers.set(button, timer);
   }
 
   function createCopyControl(
@@ -263,16 +264,25 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
 
     btn.addEventListener('click', () => {
       void (async () => {
-        try {
-          if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(textToCopy);
-            reportCopyOutcome(btn, tip, true);
-          } else {
-            reportCopyOutcome(btn, tip, legacyCopyText(textToCopy));
-          }
-        } catch {
-          reportCopyOutcome(btn, tip, legacyCopyText(textToCopy));
+        const outcome = await attemptClipboardCopy(textToCopy, {
+          doc: document as DocumentWithPermissionsPolicy,
+          nav: navigator,
+          hostCapabilities: app.getHostCapabilities(),
+        });
+        if (outcome.status === 'copied') {
+          closeManualCopyPanel(document);
+          reportCopySuccess(btn, tip);
+          return;
         }
+        clearButtonCopyState(btn, tip);
+        const anchor = group.closest('.actions') ?? group;
+        openManualCopyPanel({
+          doc: document,
+          anchor,
+          triggerButton: btn,
+          sourceLabel: label,
+          text: textToCopy,
+        });
       })();
     });
 

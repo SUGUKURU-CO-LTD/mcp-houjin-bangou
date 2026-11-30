@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-11-30
+
+### Fixed
+
+- **Claude サンドボックス iframe でのクリップボード偽成功バグ修正＆インライン手動コピーパネル導入**:
+  - `src/ui/clipboard.ts` および `src/ui/views.ts` にてホスト capability（`app.getHostCapabilities()?.sandbox?.permissions?.clipboardWrite`）およびブラウザ Permissions Policy（`document.permissionsPolicy?.allowsFeature?.('clipboard-write')`）を事前確認し、`navigator.clipboard.writeText()` が `NotAllowedError` / `SecurityError` 等で拒否された場合（またはホスト・ポリシーにより制限されている場合）に `document.execCommand('copy')` へフォールバックせず、「コピーしました」を偽表示しないよう修正。
+  - 自動コピーが制限された環境では、CSP 安全な DOM API のみで構築されたアクセシブルなインライン手動コピーパネル（単一行番号は `<input type="text" readonly>`、マスタ登録用 TSV 等の複数行テキストは `<textarea readonly>`、事前全選択済み・日本語案内・`Escape` / 「閉じる」ボタン対応・WCAG AA コントラスト対応）を自動表示し、ユーザーが `Ctrl+C` / `⌘C` で確実にコピーできるよう改善。
+- **MCP Apps UI リソースメタデータ `_meta.ui.csp` の空配列キー省略（Claude 外部コンテンツ警告対策）**:
+  - `src/resources/ui-resources.ts` の `SHARED_UI_META.csp` を `{}` とし、`frameDomains: []` 等の明示的な空配列キーを省略（`@modelcontextprotocol/ext-apps` の `McpUiResourceCsp` 仕様に従い省略時は deny-all 既定を維持）。`'openai/widgetCSP'`（`{ connect_domains: [], resource_domains: [] }`）、`permissions: { clipboardWrite: {} }`、`prefersBorder: false`、および配信 HTML 内の air-gapped SHA-256 `<meta http-equiv="Content-Security-Policy">` は引き続き保持。
+- **`OPTIONS /.well-known/openai-apps-challenge` の CORS プリフライト対応**:
+  - `src/server.ts` にて `publicDiscoveryCors` をルート定義前に移動し、`app.options('/.well-known/openai-apps-challenge', publicDiscoveryCors)` を追加。`/health`・`/.well-known/mcp.json`・`/.well-known/ai-catalog.json` と一貫して `204` + `Access-Control-Allow-Origin: *` を返すよう修正。
+
+### Changed
+
+- **スクリーンショット・デモ撮影手順の補足**:
+  - `docs/submission/screenshot-plan.md` に、全国に商号「スグクル」の登記中法人が 3 社存在すること（公開データ準拠の中立ランキング維持）を明記し、鹿児島本社（`9340001026142`）を対象とするデモ・撮影時は `鹿児島県`（`prefecture: "46"`）または法人番号 `9340001026142` を指定する手順を追記。
+
 ## [1.1.1] - 2026-11-30
 
 ### Added

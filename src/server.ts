@@ -101,18 +101,22 @@ export function createApp(options: CreateAppOptions = {}): Express {
   // Cloud Run の前段 (Google Front End) 1段のみを信頼する設定（既定: 1ホップ）。
   app.set('trust proxy', trustProxyHops === 0 ? false : trustProxyHops);
 
+  // 公開メタデータ（/.well-known/*, /health）はブラウザベースのレジストリクローラ・検証ツールからも参照可能とする。
+  const publicDiscoveryCors = cors({
+    origin: '*',
+    methods: ['GET', 'HEAD', 'OPTIONS'],
+    credentials: false,
+  });
+
   // ChatGPT domain verification endpoint (Linear SLA2-329)
-  app.get(
-    '/.well-known/openai-apps-challenge',
-    cors({ origin: '*', methods: ['GET', 'HEAD', 'OPTIONS'], credentials: false }),
-    (_req, res) => {
-      if (!openaiAppsChallengeToken || openaiAppsChallengeToken.trim() === '') {
-        res.status(404).type('text/plain').send('Not Found');
-        return;
-      }
-      res.status(200).type('text/plain').send(openaiAppsChallengeToken);
-    },
-  );
+  app.options('/.well-known/openai-apps-challenge', publicDiscoveryCors);
+  app.get('/.well-known/openai-apps-challenge', publicDiscoveryCors, (_req, res) => {
+    if (!openaiAppsChallengeToken || openaiAppsChallengeToken.trim() === '') {
+      res.status(404).type('text/plain').send('Not Found');
+      return;
+    }
+    res.status(200).type('text/plain').send(openaiAppsChallengeToken);
+  });
 
   app.use(
     helmet({
@@ -130,13 +134,6 @@ export function createApp(options: CreateAppOptions = {}): Express {
   );
 
   // MCP Streamable HTTP 仕様 MUST: /mcp エンドポイントの接続で Origin ヘッダーを検証する。
-  // 公開メタデータ（/.well-known/*, /health）はブラウザベースのレジストリクローラ・検証ツールからも参照可能とする。
-  const publicDiscoveryCors = cors({
-    origin: '*',
-    methods: ['GET', 'HEAD', 'OPTIONS'],
-    credentials: false,
-  });
-
   app.use('/mcp', createOriginValidationMiddleware(allowedOriginsSet));
   app.use(
     '/mcp',

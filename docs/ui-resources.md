@@ -36,18 +36,15 @@ flowchart LR
 
 ```json
 {
-  "csp": {
-    "resourceDomains": [],
-    "connectDomains": [],
-    "frameDomains": [],
-    "baseUriDomains": []
-  },
+  "csp": {},
   "permissions": {
     "clipboardWrite": {}
   },
   "prefersBorder": false
 }
 ```
+
+※ `@modelcontextprotocol/ext-apps` の `McpUiResourceCsp` 仕様に従い、`connectDomains` / `resourceDomains` / `frameDomains` / `baseUriDomains` を省略することで deny-all（外部通信・外部リソース・ネスト iframe すべて拒否）を宣言する。また、クリップボード自動書き込みがホスト側のサンドボックスで制限されている環境（Claude コネクタ等）では、偽成功表示を出さず、選択済みの読み取り専用フィールドを備えたインライン手動コピーパネル（`Ctrl+C` / `⌘C`）を自動表示する。
 
 ## 双方向 UI アクションとホスト連携
 

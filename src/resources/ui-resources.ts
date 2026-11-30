@@ -13,13 +13,16 @@ import type { McpUiResourceMeta } from '@modelcontextprotocol/ext-apps';
 import { registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+/**
+ * Air-gapped MCP Apps UI metadata.
+ * Per `@modelcontextprotocol/ext-apps` (`McpUiResourceCsp`), omitting
+ * `connectDomains` / `resourceDomains` / `frameDomains` / `baseUriDomains`
+ * enforces deny-all defaults (`connect-src 'none'`, `frame-src 'none'`, etc.)
+ * without emitting explicit empty-array keys (such as `frameDomains: []`) that
+ * some hosts flag as external-content capabilities.
+ */
 export const SHARED_UI_META: McpUiResourceMeta = {
-  csp: {
-    resourceDomains: [],
-    connectDomains: [],
-    frameDomains: [],
-    baseUriDomains: [],
-  },
+  csp: {},
   permissions: {
     clipboardWrite: {},
   },
