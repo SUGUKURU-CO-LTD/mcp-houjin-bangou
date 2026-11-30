@@ -613,4 +613,72 @@ describe('UI Clipboard Helper & Manual-Copy Fallback (Claude Sandbox Regression)
     // Calling closeManualCopyPanel when already closed is a safe no-op
     expect(() => closeManualCopyPanel(doc)).not.toThrow();
   });
+
+  it('drops an older pending copy interaction when a newer copy click completes first', async () => {
+    const { doc, body } = createMockDocument({
+      execCommandResult: true,
+      allowsClipboardWrite: true,
+    });
+    const actions = new MockElement('section');
+    actions.className = 'actions';
+    const numBtn = new MockElement('button');
+    numBtn.id = 'copy-number';
+    const masterBtn = new MockElement('button');
+    masterBtn.id = 'copy-master-record';
+    actions.append(numBtn, masterBtn);
+    body.append(actions);
+
+    let resolveFirst: (() => void) | undefined;
+    const slowWriteText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+
+    const onCopiedFirst = vi.fn();
+    const onFallbackFirst = vi.fn();
+    const firstPending = executeCopyInteraction({
+      doc,
+      nav: { clipboard: { writeText: slowWriteText } },
+      anchor: actions as unknown as Element,
+      triggerButton: numBtn as unknown as HTMLButtonElement,
+      sourceLabel: '法人番号をコピー',
+      text: '9340001026142',
+      onCopied: onCopiedFirst,
+      onFallback: onFallbackFirst,
+    });
+
+    // Second click fails immediately and opens manual-copy panel for masterBtn
+    const onCopiedSecond = vi.fn();
+    const onFallbackSecond = vi.fn();
+    const secondOutcome = await executeCopyInteraction({
+      doc,
+      nav: {
+        clipboard: {
+          writeText: async () => {
+            throw new Error('NotAllowedError');
+          },
+        },
+      },
+      anchor: actions as unknown as Element,
+      triggerButton: masterBtn as unknown as HTMLButtonElement,
+      sourceLabel: 'マスタ登録用に一括コピー',
+      text: '商号又は名称\tスグクル株式会社\n法人番号\t9340001026142',
+      onCopied: onCopiedSecond,
+      onFallback: onFallbackSecond,
+    });
+
+    expect(secondOutcome).toEqual({ status: 'manual-fallback', reason: 'clipboard-error' });
+    expect(body.findAll((el) => el.className === 'manual-copy-panel')).toHaveLength(1);
+
+    // Late resolution of the first click must be dropped and must NOT close the second button's panel
+    resolveFirst?.();
+    const firstOutcome = await firstPending;
+    expect(firstOutcome).toBeNull();
+    expect(onCopiedFirst).not.toHaveBeenCalled();
+    expect(onFallbackFirst).not.toHaveBeenCalled();
+    expect(body.findAll((el) => el.className === 'manual-copy-panel')).toHaveLength(1);
+    expect(masterBtn.getAttribute('aria-expanded')).toBe('true');
+  });
 });

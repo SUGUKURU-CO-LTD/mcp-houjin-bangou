@@ -367,6 +367,50 @@ function normalizeKatakanaChoonpu(text: string): string {
   );
 }
 
+const ZERO_WIDTH_FORMAT_REGEX = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
+const VARIATION_SELECTOR_REGEX = /[\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]/gu;
+
+/**
+ * 制御文字（タブ \x09・LF \x0A・CR \x0D を除く C0/C1 制御文字、特に PostgreSQL UTF-8 で
+ * 例外となる NUL バイト \x00）が含まれるかを判定する。
+ */
+export function hasDisallowedControlChar(input: string): boolean {
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (
+      code <= 0x08 ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      (code >= 0x7f && code <= 0x9f)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type SanitizedCompanyNameResult =
+  { ok: true; sanitized: string } | { ok: false; reason: 'control_char' | 'empty' };
+
+/**
+ * 法人名入力をサニタイズし、制御文字（NUL バイト等）や空白・ゼロ幅文字・異体字セレクタのみの
+ * 実質空文字入力を検出する。
+ */
+export function sanitizeCompanyNameInput(raw: string): SanitizedCompanyNameResult {
+  if (hasDisallowedControlChar(raw)) {
+    return { ok: false, reason: 'control_char' };
+  }
+  const sanitized = raw
+    .replace(ZERO_WIDTH_FORMAT_REGEX, '')
+    .replace(VARIATION_SELECTOR_REGEX, '')
+    .trim();
+  if (sanitized.length === 0) {
+    return { ok: false, reason: 'empty' };
+  }
+  return { ok: true, sanitized };
+}
+
 /**
  * 文字列を正規化して法人名候補リストを生成
  *
@@ -374,7 +418,7 @@ function normalizeKatakanaChoonpu(text: string): string {
  * @returns 最大10件の正規化候補
  */
 export function normalizeCompanyName(raw: string): NormalizerResult {
-  const trimmed = raw.trim();
+  const trimmed = raw.replace(ZERO_WIDTH_FORMAT_REGEX, '').trim();
   if (trimmed.length === 0) {
     return {
       original: raw,
@@ -400,8 +444,16 @@ export function normalizeCompanyName(raw: string): NormalizerResult {
 
   // Rule 6: 異体字セレクタ除去 (BMP Variation Selectors + Supplementary IVS)
   const beforeVs = work;
-  work = work.replace(/[\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]/gu, '');
+  work = work.replace(VARIATION_SELECTOR_REGEX, '').trim();
   if (work !== beforeVs) appliedRules.push('rule6_ivs_removed');
+  if (work.length === 0) {
+    return {
+      original: raw,
+      extracted_core_name: '',
+      normalized_candidates: [],
+      fallback_note: 'Empty input',
+    };
+  }
 
   // Rule 8: カタカナ長音符のハイフン誤記補正
   const beforeChoonpu = work;

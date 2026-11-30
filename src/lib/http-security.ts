@@ -89,6 +89,7 @@ export function createOriginValidationMiddleware(allowedOrigins: Set<string>): R
 export interface IpRateLimiterOptions {
   windowMs: number;
   maxRequests: number;
+  maxBuckets?: number;
   now?: () => number;
 }
 
@@ -103,6 +104,9 @@ export interface RateLimitCheckResult {
   retryAfterSeconds: number;
 }
 
+const DEFAULT_MAX_BUCKETS = 10_000;
+const CLEANUP_THRESHOLD_RATIO = 0.5;
+
 /**
  * IP 単位の固定ウィンドウ型レートリミッター
  */
@@ -110,25 +114,51 @@ export class IpRateLimiter {
   private readonly buckets = new Map<string, RateLimitBucket>();
   private readonly windowMs: number;
   private readonly maxRequests: number;
+  private readonly maxBuckets: number;
+  private readonly cleanupThreshold: number;
+  private readonly cleanupMinIntervalMs: number;
   private readonly now: () => number;
+  private lastCleanupAt = -Infinity;
 
   constructor(options: IpRateLimiterOptions) {
     this.windowMs = options.windowMs;
     this.maxRequests = options.maxRequests;
+    const rawMaxBuckets = options.maxBuckets ?? DEFAULT_MAX_BUCKETS;
+    this.maxBuckets =
+      Number.isFinite(rawMaxBuckets) && rawMaxBuckets >= 1
+        ? Math.floor(rawMaxBuckets)
+        : DEFAULT_MAX_BUCKETS;
+    this.cleanupThreshold = Math.max(1, Math.floor(this.maxBuckets * CLEANUP_THRESHOLD_RATIO));
+    this.cleanupMinIntervalMs = Math.min(options.windowMs, 10_000);
     this.now = options.now ?? (() => Date.now());
+  }
+
+  get size(): number {
+    return this.buckets.size;
   }
 
   consume(clientIp: string, nowMs?: number): RateLimitCheckResult {
     const currentTime = nowMs ?? this.now();
 
-    // メモリ肥大化を防ぐため、一定数以上のバケットがある場合は期限切れを一括削除
-    if (this.buckets.size > 5000) {
-      this.cleanupExpired(currentTime);
-    }
-
     const existing = this.buckets.get(clientIp);
     if (!existing || currentTime >= existing.resetAt) {
+      if (!existing && this.buckets.size >= this.cleanupThreshold) {
+        if (currentTime - this.lastCleanupAt >= this.cleanupMinIntervalMs) {
+          this.cleanupExpired(currentTime);
+        }
+        // 分散 IP フラッドで全バケットが未期限のまま上限に達した場合も O(1) でメモリを厳格に有界化する
+        while (this.buckets.size >= this.maxBuckets) {
+          const oldestKey = this.buckets.keys().next().value;
+          if (oldestKey === undefined) break;
+          this.buckets.delete(oldestKey);
+        }
+      }
+
       const resetAt = currentTime + this.windowMs;
+      // 期限切れ更新時は末尾へ再挿入し、FIFO/LRU 的な削除順序を維持する
+      if (existing) {
+        this.buckets.delete(clientIp);
+      }
       this.buckets.set(clientIp, { count: 1, resetAt });
       return {
         allowed: true,
@@ -156,6 +186,7 @@ export class IpRateLimiter {
   }
 
   private cleanupExpired(currentTime: number): void {
+    this.lastCleanupAt = currentTime;
     for (const [key, bucket] of this.buckets.entries()) {
       if (currentTime >= bucket.resetAt) {
         this.buckets.delete(key);

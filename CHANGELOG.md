@@ -8,6 +8,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-11-30
+
+### Security
+
+- **制御文字・不可視文字入力の事前検証および `NtaClient` エラー応答からの `NTA_APPLICATION_ID` 秘匿**:
+  - `src/domain/normalizer.ts` に `hasDisallowedControlChar` / `sanitizeCompanyNameInput` を追加し、`search_corporate_by_name`・`normalize_company_name`・`DbCorporateDataProvider.searchByName` の入口で C0/C1 制御文字（PostgreSQL UTF-8 例外の原因となる NUL バイト `\x00` 等）や空白・ゼロ幅文字（`\u200B`〜`\u200D` / `\u2060` / `\uFEFF` / `\u00AD`）・異体字セレクタ（`\uFE00`〜`\uFE0F` / IVS）のみの実質空文字入力を `INVALID_INPUT` として安全に拒否。
+  - `src/api/nta-client.ts` の非 2xx HTTP エラー応答ボディに対して `redactSensitiveQuerySecrets(body, [config.applicationId])` を適用し、上流エラーメッセージに `NTA_APPLICATION_ID` が反響された場合の漏洩を防止。
+- **IP レートリミッターのメモリ有界化と `/.well-known/openai-apps-challenge` のセキュリティヘッダ適用**:
+  - `src/lib/http-security.ts` の `IpRateLimiter` にバケット数上限（`maxBuckets`、既定 `10,000`）と O(1) FIFO 退避および期限切れ掃除のスロットリング（`cleanupMinIntervalMs`）を導入し、分散 IP フラッド下でのメモリ枯渇を防止。
+  - `src/server.ts` にて `/.well-known/openai-apps-challenge` ルートを `helmet()` 適用後へ移動してセキュリティヘッダと公開 CORS を両立させ、チャレンジトークンの前後空白トリム、`/mcp` CORS の `methods: ['POST', 'OPTIONS']` 明示、および `res.on('close')` での `transport.close()` / `mcpServer.close()` の安全なエラー握りつぶし（未処理 Rejection 防止）を実装。
+
+### Fixed
+
+- **MCP Apps UI クリップボード明示許可制・`execCommand` 完全廃止・非同期競合ガード強化（PR #159・PR #160 含む）**:
+  - `src/ui/clipboard.ts` にてホスト capability `clipboardWrite` の `null` / `false` 明示拒否対応、ブラウザ Permissions Policy の明示許可（`isClipboardAllowedByPolicy`：`allowsFeature('clipboard-write') === true`）必須化、レガシー `document.execCommand('copy')` フォールバックの完全廃止、`executeCopyInteraction` への DOM 接続確認（`triggerButton.isConnected`）および `Document` 単位のシーケンス番号による連続クリック競合ガードを追加（併せて `.manual-copy-input` に最小タップターゲット高さを適用）。
+  - `src/resources/ui-resources.ts` の `SHARED_UI_META` から外部ドメイン不要のため `_meta.ui.csp` キー自体を省略（配信 HTML 内の SHA-256 `<meta http-equiv="Content-Security-Policy">` および OpenAI 向け `openai/widgetCSP` は維持）。
+  - `src/ui/views.ts` にて `requestDisplayMode` のシーケンス番号ガード（`onhostcontextchanged` / `onteardown` 時の無効化）、「戻る」／「前ページ」／ローディング表示時の進行中リクエスト中断（`abortInFlight`）とタイマー解除、`requestAnimationFrame`・`openLink` 完了時の `isConnected` 確認、インラインインボイス照会時の `currentState !== corpState` 陳腐化チェック、異常応答時の既定エラー ViewModel フォールバック、フォーカス復元セレクタの `try/catch` 保護、および非検索リトライ時の `pendingSearchContext` 初期化を実装。
+- **DB Stage 2 タイムアウト時の `total_count` 整合性修正**:
+  - `src/repository/corporate-repository.ts` にて、Stage 1 のみ返却し Stage 2 がタイムアウトした場合に残件不明であることを示すため `total_count: null` を返すよう修正。
+
+### Added
+
+- **MCP Apps UI ビューおよび回帰テストスイートの拡充**:
+  - `tests/unit/ui-views.test.ts` を新設し、法人カード・インボイスカード・検索結果一覧・ページ送り・履歴ナビゲーション・表示モード切替・非同期競合パスを網羅的に検証。併せて `normalizer`・`corporate-repository`・`nta-client`・`http-security`・`openai-apps-challenge`・`ui-clipboard`・統合ツールの回帰テストを追加。
+
 ## [1.1.2] - 2026-11-30
 
 ### Fixed

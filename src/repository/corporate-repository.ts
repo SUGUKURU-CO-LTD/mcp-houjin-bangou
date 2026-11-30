@@ -34,6 +34,7 @@ import {
   applyOldToNew,
   extractCorporateKindDetails,
   hiraganaToKatakana,
+  sanitizeCompanyNameInput,
 } from '../domain/normalizer.js';
 import { encodeNameSearchCursor, validateNameSearchCursor } from '../lib/pagination.js';
 import { NTA_CORPORATE_HOST_ATTRIBUTION } from '../lib/tool-response.js';
@@ -612,6 +613,18 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
     cursor?: string,
     requestedLimit?: number,
   ): Promise<Result<SearchCorporateResult, CorporateError>> {
+    const sanitizedInput = sanitizeCompanyNameInput(name);
+    if (!sanitizedInput.ok) {
+      return Result.err({
+        code: 'INVALID_INPUT',
+        message:
+          sanitizedInput.reason === 'control_char'
+            ? '検索する法人名に制御文字は指定できません。'
+            : '検索する法人名を指定してください。',
+      });
+    }
+    const trimmedName = sanitizedInput.sanitized;
+
     try {
       const activeVersion = await this.getActiveVersion();
       if (!activeVersion) {
@@ -621,7 +634,6 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
         });
       }
 
-      const trimmedName = name.trim();
       const queryKey = `${trimmedName}|${prefecture ?? ''}`;
 
       let offset = 0;
@@ -702,6 +714,7 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
       const neededFromStage2 = fetchLimit - stage1Slice.length;
 
       let stage2ValidRows: Array<typeof corporateNumbers.$inferSelect> = [];
+      let stage2TimedOut = false;
       if (neededFromStage2 > 0) {
         const stage2Offset = Math.max(0, offset - stage1Count);
         const stage1CorpNumbers = stage1Rows.map((r) => r.corporateNumber);
@@ -744,6 +757,7 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
         } catch (stage2Err) {
           if (isTimeoutError(stage2Err) && stage1Slice.length > 0) {
             stage2ValidRows = [];
+            stage2TimedOut = true;
           } else {
             throw stage2Err;
           }
@@ -755,7 +769,9 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
       const hasNext = validFetchedRows.length > limit;
       const rows = hasNext ? validFetchedRows.slice(0, limit) : validFetchedRows;
 
-      const totalCount: number | null = hasNext ? null : offset + validFetchedRows.length;
+      // Stage 2 がタイムアウトして Stage 1 のみ返却した場合は、残件が存在し得るため total_count を null（不明）とする
+      const totalCount: number | null =
+        hasNext || stage2TimedOut ? null : offset + validFetchedRows.length;
 
       const items: SearchCorporationItem[] = rows.map((row) => {
         const isClosed = Boolean(row.closeDate || row.closeCause);

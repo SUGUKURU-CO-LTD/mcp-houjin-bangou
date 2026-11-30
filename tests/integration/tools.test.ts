@@ -501,6 +501,25 @@ describe('MCP Tools integration (via in-memory transport with listTools AJV acti
     expect(invalidRes.isError).toBe(true);
     const contentText = (invalidRes.content as Array<{ text: string }>)[0]?.text;
     expect(contentText).toMatch(/20|too_big|INVALID_INPUT/);
+
+    for (const invalid of [
+      '   ',
+      '\u3000',
+      '\t ',
+      '\u200B',
+      '\uFE0F',
+      '\u{E0100}',
+      '\u0000',
+      'トヨタ\u0000',
+    ]) {
+      const invalidRes = await client.callTool({
+        name: 'search_corporate_by_name',
+        arguments: { name: invalid },
+      });
+      expect(invalidRes.isError).toBe(true);
+      expect(invalidRes.structuredContent).toBeUndefined();
+      expect((invalidRes._meta as { error: { code: string } }).error.code).toBe('INVALID_INPUT');
+    }
   });
 
   it('validate_corporate_number — valid & invalid check digit cases', async () => {
@@ -542,6 +561,24 @@ describe('MCP Tools integration (via in-memory transport with listTools AJV acti
     };
     expect(structured.legal_type).toBe('株式会社');
     expect(structured.search_query_optimized).toBe('高橋商事');
+
+    for (const invalid of [
+      '   ',
+      '\u3000',
+      '\u200B',
+      '\uFE0F',
+      '\u{E0100}',
+      '\u0000',
+      '髙橋\u0000商事',
+    ]) {
+      const invalidRes = await client.callTool({
+        name: 'normalize_company_name',
+        arguments: { raw_name: invalid },
+      });
+      expect(invalidRes.isError).toBe(true);
+      expect(invalidRes.structuredContent).toBeUndefined();
+      expect((invalidRes._meta as { error: { code: string } }).error.code).toBe('INVALID_INPUT');
+    }
   });
 
   it('all tools do not include request ID, trace ID, or internal timestamp in outputs (§6.2) even when SEP-414 traceparent is supplied', async () => {

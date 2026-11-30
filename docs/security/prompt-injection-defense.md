@@ -24,7 +24,7 @@ This document publishes the prompt injection and MCP threat defense design of `@
 - **`eslint.config.js` で `no-new-func`, `no-eval`, `no-implied-eval` を `error`** に設定。
 - **`initialize` で `listChanged: false` を返却**（`tools`, `resources`, `prompts` すべて `listChanged: false`）し、起動後にプリミティブ定義を変更しない。
 - **`tests/integration/mcp-contract-snapshot.test.ts`** により、`tools/list`・`prompts/list`・`resources/list` の完全一致スナップショットを CI でロック。
-- **`/.well-known/mcp.json` に Server Card（現行 `version: "1.1.2"`）を公開**し、提供プリミティブと安全対策メタデータを明示。
+- **`/.well-known/mcp.json` に Server Card（現行 `version: "1.1.3"`）を公開**し、提供プリミティブと安全対策メタデータを明示。
 
 ### 2. Tool Shadowing (Cross-Server)
 
@@ -55,7 +55,7 @@ This document publishes the prompt injection and MCP threat defense design of `@
 
 - **すべての出力を構造化 JSON（`structuredContent`）および定型テキスト要約としてシリアライズ**し、生の HTML をツール応答に含めない。
 - **MCP Apps UI Resource（`ui://corporate-card/mcp-app.html`, `ui://search-results/mcp-app.html`）では `document.createElement` と `textContent` のみを使用し、`innerHTML` / `insertAdjacentHTML` を一切使用しない**（単体テスト `tests/unit/ui-v18.test.ts` でも静的検査）。
-- **厳格な SHA-256 CSP と Air-Gapped Iframe 設定**: `scripts/compute-csp-hashes.ts` によりインラインスクリプト・スタイルの SHA-256 ハッシュのみを許可し、`connect-src 'none'`, `frame-src 'none'`, `object-src 'none'`、および `_meta.ui.csp`（`{}`：外部ドメイン許可キーなしによる deny-all）・`'openai/widgetCSP'`（`connect_domains: []`, `resource_domains: []`）を強制。
+- **厳格な SHA-256 CSP と Air-Gapped Iframe 設定**: `scripts/compute-csp-hashes.ts` によりインラインスクリプト・スタイルの SHA-256 ハッシュのみを許可し、`connect-src 'none'`, `frame-src 'none'`, `object-src 'none'`、外部ドメイン不要のため `_meta.ui.csp` を省略した既定 deny-all 運用、および `'openai/widgetCSP'`（`connect_domains: []`, `resource_domains: []`）を強制。
 - **すべての照会結果に `data_as_of` と国税庁利用規約準拠の `attribution` 文字列を必須付与**し、情報の出所とデータ時点を検証可能にする。
 
 ### 5. Confused Deputy, Enumeration & Log Leakage
@@ -110,3 +110,4 @@ This document publishes the prompt injection and MCP threat defense design of `@
 - 2026-10-19: v1.0.0（MCP Apps UI `textContent` 徹底、HTTP Origin/RateLimit、DB 3ロール分離を反映）
 - 2026-11-21: v1.1.0（全ツール `.strict()` 入力スキーマ、UI URI・レート制限・ページ上限・バインド値秘匿の記述を最新実装と同期）
 - 2026-11-30: v1.1.2（`_meta.ui.csp` の空配列キー省略、`OPTIONS /.well-known/openai-apps-challenge` CORS 対応、サンドボックス内クリップボード手動フォールバック反映）
+- 2026-11-30: v1.1.3（制御文字・不可視文字入力の `INVALID_INPUT` 拒否、`NtaClient` エラー応答からの `NTA_APPLICATION_ID` 秘匿、`IpRateLimiter` バケット上限によるメモリ有界化、`/.well-known/openai-apps-challenge` への `helmet` ヘッダ適用、UI クリップボード・非同期競合ガード強化）

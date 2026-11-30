@@ -199,4 +199,25 @@ describe('NtaClient.ping', () => {
       expect(res.error.message).toContain('id=***REDACTED***');
     }
   });
+
+  it('HTTP 400/500 エラー応答ボディに id=... や applicationId が含まれていてもマスクする', async () => {
+    const echoingFetch: typeof fetch = async () =>
+      new Response('Bad request for url https://api.example/4/num?id=ECHOED_SECRET_APP_ID_456', {
+        status: 400,
+      });
+    const client = createNtaClient({
+      applicationId: 'ECHOED_SECRET_APP_ID_456',
+      baseUrl: 'https://api.houjin-bangou.nta.go.jp/4',
+      timeoutMs: 5000,
+      rps: 100,
+      fetchImpl: echoingFetch,
+    });
+    const res = await client.lookupByNumber({ numbers: ['5111101000006'] });
+    expect(Result.isErr(res)).toBe(true);
+    if (Result.isErr(res)) {
+      expect(res.error.code).toBe('http_400');
+      expect(res.error.message).not.toContain('ECHOED_SECRET_APP_ID_456');
+      expect(res.error.message).toContain('id=***REDACTED***');
+    }
+  });
 });
