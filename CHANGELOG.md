@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-11-30
+
+### Added
+
+- **OpenAI ChatGPT Apps 互換 UI リソースメタデータ**:
+  - `src/resources/ui-resources.ts` の `registerAppResource` 登録情報および `resources/read` 応答（`contents[0]._meta`）に、従来の `_meta.ui` と併せて `'openai/widgetCSP'`（`{ connect_domains: [], resource_domains: [] }`）、`'openai/widgetPrefersBorder': false`、`'openai/widgetDescription'` を追加。
+- **日英バイリンガル ツール説明文**:
+  - 全 5 ツール（`lookup_corporate_by_number` / `search_corporate_by_name` / `lookup_invoice_issuer` / `validate_corporate_number` / `normalize_company_name`）の `description` に簡潔な英語 1 文要約を併記し、英語圏クライアントおよび Claude / OpenAI ディレクトリ審査での視認性・発見性を向上。
+
+### Changed
+
+- **573 万件規模データベースでの `search_corporate_by_name` Stage 2 クエリ最適化（PR #149）**:
+  - ホスト版 PostgreSQL の 2 段階検索（Stage 2）において、多バリアント表記ゆれ検索時に `pg_trgm` / パターンインデックススキャンを安定して選択するようクエリプランを最適化し、Stage 1 完全一致優先順位を保持したまま応答速度を改善。
+- **提出資料・ドキュメント最新化**:
+  - `docs/submission/screenshot-plan.md` を現行 `v1.1` アーキテクチャ（単一バンドル `dist/ui/mcp-app.html`、`lookup_invoice_issuer` の UI カード対応、閉鎖→承継先法人シナリオ `3010001200818` ヤフー株式会社 → `4010401039979` ＬＩＮＥヤフー株式会社、Claude Custom Connector / `mcp-remote` 設定例、OpenAI Video Walkthrough ＆ 審査テストケース正常5・異常3）へ刷新。
+- **依存関係およびリリースワークフローの最新化**:
+  - Dependabot による開発依存パッケージ（`@typescript-eslint/parser` `8.72.2`、`prettier` `3.10.1`、`eslint` `10.15.0`、`vite` `8.3.8`）および GitHub Actions ワークフロー（`npm@11.21.0`）を更新。
+
 ## [1.1.0] - 2026-11-21
 
 ### Added

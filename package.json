@@ -1,7 +1,7 @@
 {
   "name": "@sugukuru/mcp-houjin-bangou",
   "mcpName": "jp.co.sugu-kuru/mcp-houjin-bangou",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "MCP App & server for Japan Corporate Number (法人番号 / houjin-bangou) and Qualified Invoice Issuer (インボイス / T-number) lookup & KYB verification using National Tax Agency of Japan public data, with interactive UI cards and company-name normalization.",
   "license": "MIT",
   "author": "SUGUKURU CO., LTD. (Kagoshima) <info@sugu-kuru.co.jp>",
