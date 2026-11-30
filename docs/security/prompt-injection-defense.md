@@ -24,7 +24,7 @@ This document publishes the prompt injection and MCP threat defense design of `@
 - **`eslint.config.js` で `no-new-func`, `no-eval`, `no-implied-eval` を `error`** に設定。
 - **`initialize` で `listChanged: false` を返却**（`tools`, `resources`, `prompts` すべて `listChanged: false`）し、起動後にプリミティブ定義を変更しない。
 - **`tests/integration/mcp-contract-snapshot.test.ts`** により、`tools/list`・`prompts/list`・`resources/list` の完全一致スナップショットを CI でロック。
-- **`/.well-known/mcp.json` に Server Card（現行 `version: "1.1.0"`）を公開**し、提供プリミティブと安全対策メタデータを明示。
+- **`/.well-known/mcp.json` に Server Card（現行 `version: "1.1.1"`）を公開**し、提供プリミティブと安全対策メタデータを明示。
 
 ### 2. Tool Shadowing (Cross-Server)
 

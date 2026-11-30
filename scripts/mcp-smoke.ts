@@ -145,6 +145,15 @@ async function main(): Promise<void> {
     if (invoiceUi !== 'ui://corporate-card/mcp-app.html') {
       throw new Error(`invoice UI metadata mismatch: ${invoiceUi ?? 'missing'}`);
     }
+    if (lookup?._meta?.['openai/outputTemplate'] !== 'ui://corporate-card/mcp-app.html') {
+      throw new Error('lookup openai/outputTemplate mismatch');
+    }
+    if (search?._meta?.['openai/outputTemplate'] !== 'ui://search-results/mcp-app.html') {
+      throw new Error('search openai/outputTemplate mismatch');
+    }
+    if (invoice?._meta?.['openai/outputTemplate'] !== 'ui://corporate-card/mcp-app.html') {
+      throw new Error('invoice openai/outputTemplate mismatch');
+    }
     ok('tools/list UI & strict schema metadata', `${lookupUi} / ${searchUi} / ${invoiceUi}`);
   } catch (e) {
     bad('tools/list', e instanceof Error ? e.message : String(e));
@@ -153,9 +162,32 @@ async function main(): Promise<void> {
   // 5. resources/list
   try {
     const res = await rpc('resources/list');
-    const r = res.result as { resources: Array<{ uri: string }> };
+    const r = res.result as {
+      resources: Array<{
+        uri: string;
+        description?: string;
+        _meta?: Record<string, unknown>;
+      }>;
+    };
     const uris = r.resources.map((x) => x.uri).join(', ');
-    ok('resources/list', `${r.resources.length}: ${uris}`);
+    for (const resource of r.resources) {
+      const meta = resource._meta;
+      const widgetCsp = meta?.['openai/widgetCSP'] as
+        { connect_domains?: unknown; resource_domains?: unknown } | undefined;
+      if (
+        !Array.isArray(widgetCsp?.connect_domains) ||
+        !Array.isArray(widgetCsp?.resource_domains)
+      ) {
+        throw new Error(`${resource.uri} missing openai/widgetCSP`);
+      }
+      if (meta?.['openai/widgetPrefersBorder'] !== false) {
+        throw new Error(`${resource.uri} openai/widgetPrefersBorder must be false`);
+      }
+      if (meta?.['openai/widgetDescription'] !== resource.description) {
+        throw new Error(`${resource.uri} openai/widgetDescription mismatch`);
+      }
+    }
+    ok('resources/list', `${r.resources.length}: ${uris} (OpenAI widget _meta verified)`);
   } catch (e) {
     bad('resources/list', e instanceof Error ? e.message : String(e));
   }
@@ -297,21 +329,38 @@ async function main(): Promise<void> {
     bad('completion/complete', e instanceof Error ? e.message : String(e));
   }
 
-  // 13. resources/read UI resource
-  try {
-    const res = await rpc('resources/read', { uri: 'ui://corporate-card/mcp-app.html' });
-    const r = res.result as { contents: Array<{ uri: string; mimeType: string; text: string }> };
-    const first = r.contents[0];
-    if (first === undefined) throw new Error('empty');
-    ok(
-      'resources/read ui://corporate-card/mcp-app.html',
-      `mimeType=${first.mimeType}, bytes=${first.text.length}`,
-    );
-  } catch (e) {
-    bad(
-      'resources/read ui://corporate-card/mcp-app.html',
-      e instanceof Error ? e.message : String(e),
-    );
+  // 13. resources/read UI resources (both corporate-card & search-results)
+  for (const uri of ['ui://corporate-card/mcp-app.html', 'ui://search-results/mcp-app.html']) {
+    try {
+      const res = await rpc('resources/read', { uri });
+      const r = res.result as {
+        contents: Array<{
+          uri: string;
+          mimeType: string;
+          text: string;
+          _meta?: Record<string, unknown>;
+        }>;
+      };
+      const first = r.contents[0];
+      if (first === undefined) throw new Error('empty');
+      if (!first.text.includes('http-equiv="Content-Security-Policy"')) {
+        throw new Error('missing Content-Security-Policy meta tag');
+      }
+      if (first._meta?.['openai/widgetPrefersBorder'] !== false) {
+        throw new Error('missing openai/widgetPrefersBorder: false on readResource');
+      }
+      const widgetCsp = first._meta?.['openai/widgetCSP'] as
+        { connect_domains?: unknown; resource_domains?: unknown } | undefined;
+      if (
+        !Array.isArray(widgetCsp?.connect_domains) ||
+        !Array.isArray(widgetCsp?.resource_domains)
+      ) {
+        throw new Error('missing openai/widgetCSP on readResource');
+      }
+      ok(`resources/read ${uri}`, `mimeType=${first.mimeType}, bytes=${first.text.length}`);
+    } catch (e) {
+      bad(`resources/read ${uri}`, e instanceof Error ? e.message : String(e));
+    }
   }
 
   if (failureCount > 0) {
