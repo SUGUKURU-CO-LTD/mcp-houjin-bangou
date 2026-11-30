@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **提出資料・ドキュメント最新化**:
   - `docs/submission/screenshot-plan.md` を現行 `v1.1` アーキテクチャ（単一バンドル `dist/ui/mcp-app.html`、`lookup_invoice_issuer` の UI カード対応、閉鎖→承継先法人シナリオ `3010001200818` ヤフー株式会社 → `4010401039979` ＬＩＮＥヤフー株式会社、Claude Custom Connector / `mcp-remote` 設定例、OpenAI Video Walkthrough ＆ 審査テストケース正常5・異常3）へ刷新。
 - **依存関係およびリリースワークフローの最新化**:
-  - Dependabot による開発依存パッケージ（`@typescript-eslint/parser` `8.72.2`、`prettier` `3.10.1`、`eslint` `10.15.0`、`vite` `8.3.8`）および GitHub Actions ワークフロー（`npm@11.21.0`）を更新。
+  - Dependabot による開発依存パッケージ（`@typescript-eslint/parser` `8.72.2`、`prettier` `3.10.1`、`eslint` `10.15.0`、`vite` `8.3.8`）および GitHub Actions ワークフロー（`softprops/action-gh-release` `3.0.3` → `3.0.4`）を更新。
 
 ## [1.1.0] - 2026-11-21
 

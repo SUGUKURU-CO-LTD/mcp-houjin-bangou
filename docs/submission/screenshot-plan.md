@@ -98,7 +98,7 @@ pnpm build
      - 表示された `corporate-card` の iframe を収めてキャプチャ。「法人番号をコピー」「マスタ登録用に一括コピー」「インボイス登録を確認」「類似商号を検索」ボタンが確認できること。
    - **画面 2（Closed → 承継先カード）**:
      > 「法人番号 3010001200818 の法人情報を照会してください。」
-     - ヤフー株式会社（閉鎖・吸収合併）のカードに承継先法人番号 `4010401039979`（ＬＩＮＥヤフー株式会社）への遷移ボタンが表示されている状態をキャプチャ。
+     - ヤフー株式会社（閉鎖・合併による解散等）のカードに承継先法人番号 `4010401039979` および「承継先法人を照会 →」ボタンが表示されている状態（またはクリック後に ＬＩＮＥヤフー株式会社 へ遷移した状態）をキャプチャ。
    - **画面 3（検索結果テーブル）**:
      > 「法人名『スグクル』で法人を検索してください。」
      - 表示された `search-results` テーブル、状態フィルタピル、ページネーション表示、フッターの出典表示が美しく収まるようにキャプチャ。
@@ -113,15 +113,18 @@ pnpm build
 2. 上記の画面 1〜4 を実行し、特に配信 HTML 内の `<meta http-equiv="Content-Security-Policy">` および `openai/widgetCSP` が ChatGPT サンドボックス iframe と競合せず正常描画されることを DevTools Console で必ず確認します。
 
 #### パターン C: MCP Inspector での撮影（補助・精密撮影）
-1. MCP Inspector を起動します：
+1. MCP Inspector の Web UI を起動します：
    ```bash
-   # ホスト版の場合
-   npx @modelcontextprotocol/inspector --uri https://houjin.mcp.sugu-kuru.co.jp/mcp
-
-   # ローカル開発版の場合（別ターミナルで pnpm start 起動後）
-   npx @modelcontextprotocol/inspector --uri http://localhost:3001/mcp
+   npx @modelcontextprotocol/inspector
    ```
-2. ブラウザで Inspector（通常 `http://localhost:5173`）を開き、各ツールおよび UI Resource タブの結果を撮影します。
+2. ブラウザで Inspector（既定 `http://localhost:6274`）を開き、接続設定パネルで **Transport Type: `Streamable HTTP`** を選択して URL を入力・接続します：
+   - ホスト版: `https://houjin.mcp.sugu-kuru.co.jp/mcp`
+   - ローカル開発版（別ターミナルで `pnpm start` 起動後）: `http://localhost:3001/mcp`
+   ※ブラウザ直結モードで `Origin` 拒否が発生する場合は Inspector のローカルプロキシ経由で接続するか、セルフホスト側の `ALLOWED_ORIGINS` に `http://localhost:6274` を一時追加してください。
+3. CLI ワンショット検証（画面 6 のヘッドレス確認等）を行う場合は `--cli` と `--transport http` を指定します：
+   ```bash
+   npx @modelcontextprotocol/inspector --cli https://houjin.mcp.sugu-kuru.co.jp/mcp --transport http --method tools/list
+   ```
 
 #### パターン D: 静的プレビュー (`docs/assets/ui-preview.html`) による撮影（予備）
 実機ホスト接続なしで UI コンポーネント単体の見栄えを確認したい場合は、同梱の `docs/assets/ui-preview.html` をブラウザで開きます。
@@ -145,7 +148,7 @@ OpenAI ChatGPT Apps Directory の審査では、**エンドツーエンドの短
 | # | ツール | 入力プロンプト / 引数例 | 期待される結果 |
 |---|---|---|---|
 | **P1** | `lookup_corporate_by_number` | `corporate_number: "9340001026142"`（スグクル株式会社） | `status: "active"`、商号・本店所在地・郵便番号・`data_as_of`・国税庁出典表記が返却され、法人カード UI が描画される。 |
-| **P2** | `lookup_corporate_by_number` | `corporate_number: "3010001200818"`（ヤフー株式会社・閉鎖） | `status: "closed"`、`close_cause`（吸収合併等）および `successor_corporate_number: "4010401039979"`（ＬＩＮＥヤフー株式会社）が返却される。 |
+| **P2** | `lookup_corporate_by_number` | `corporate_number: "3010001200818"`（ヤフー株式会社・閉鎖） | `status: "closed"`、`close_cause: "合併による解散等"` および `successor_corporate_number: "4010401039979"` が返却され、カード上の「承継先法人を照会 →」から ＬＩＮＥヤフー株式会社 へ遷移できる。 |
 | **P3** | `search_corporate_by_name` | `name: "Apple Japan"` または `name: "野村証券"`、`limit: 10` | 表記ゆれ（全角英数字・旧字体「野村證券」等）を吸収して該当法人が上位返却され、検索結果テーブル UI が描画される。 |
 | **P4** | `lookup_invoice_issuer` | `registration_number: "T9340001026142"`, `reference_date: "2026-10-01"` | `status: "registered"`, `was_registered_on_reference_date: true`、出典および税務免責事項が返却され、インボイスカード UI が描画される。 |
 | **P5** | `normalize_company_name` / `validate_corporate_number` | `raw_name: "（株）髙橋商事"` ／ `corporate_number: "9340001026142"` | 外部通信なしで正規化結果（`株式会社高橋商事`、`legal_type: "株式会社"`）およびチェックデジット検証結果（`is_valid_check_digit: true`）が即座に返却される。 |
