@@ -492,6 +492,10 @@ button[data-failed] + .copy-tip {
   padding: 0.5rem 0.625rem;
 }
 
+.manual-copy-input {
+  min-block-size: var(--target-size);
+}
+
 .manual-copy-textarea {
   resize: vertical;
   white-space: pre;

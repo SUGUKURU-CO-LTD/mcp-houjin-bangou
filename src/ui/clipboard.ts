@@ -62,7 +62,12 @@ export function isClipboardDisallowedByHost(
   hostCapabilities: ClipboardHostCapabilities | undefined,
 ): boolean {
   const permissions = hostCapabilities?.sandbox?.permissions;
-  return permissions !== undefined && permissions.clipboardWrite === undefined;
+  if (permissions === undefined) return false;
+  return (
+    permissions.clipboardWrite === undefined ||
+    permissions.clipboardWrite === null ||
+    permissions.clipboardWrite === false
+  );
 }
 
 /**
@@ -134,7 +139,16 @@ export async function attemptClipboardCopy(
     }
   }
 
-  // Only when `navigator.clipboard` itself does not exist at all.
+  // Only when `navigator.clipboard` itself does not exist at all, and never
+  // inside a sandboxed host that has not explicitly granted `clipboardWrite`.
+  if (
+    env.hostCapabilities?.sandbox !== undefined &&
+    (env.hostCapabilities.sandbox.permissions?.clipboardWrite === undefined ||
+      env.hostCapabilities.sandbox.permissions?.clipboardWrite === null ||
+      env.hostCapabilities.sandbox.permissions?.clipboardWrite === false)
+  ) {
+    return { status: 'manual-fallback', reason: 'host-capability' };
+  }
   const ok = legacyCopyText(env.doc, text);
   if (ok) {
     return { status: 'copied', via: 'legacy-exec-command' };
@@ -274,4 +288,52 @@ export function openManualCopyPanel(options: ManualCopyPanelOptions): HTMLElemen
   selectAll();
 
   return panel;
+}
+
+export interface CopyInteractionOptions {
+  doc: DocumentWithPermissionsPolicy;
+  nav?: ClipboardCopyEnv['nav'];
+  hostCapabilities?: ClipboardHostCapabilities;
+  anchor: Element;
+  triggerButton: HTMLButtonElement;
+  sourceLabel: string;
+  text: string;
+  onCopied: () => void;
+  onFallback: () => void;
+}
+
+/**
+ * Orchestrates a copy button click: runs `attemptClipboardCopy`, drops stale
+ * completions if the view re-rendered while awaiting clipboard permission, and
+ * either reports verified copy success or opens the inline manual-copy panel
+ * without ever displaying a false-positive copy confirmation.
+ */
+export async function executeCopyInteraction(
+  options: CopyInteractionOptions,
+): Promise<ClipboardCopyOutcome | null> {
+  const outcome = await attemptClipboardCopy(options.text, {
+    doc: options.doc,
+    nav: options.nav,
+    hostCapabilities: options.hostCapabilities,
+  });
+
+  if (!options.triggerButton.isConnected) {
+    return null;
+  }
+
+  if (outcome.status === 'copied') {
+    closeManualCopyPanel(options.doc);
+    options.onCopied();
+    return outcome;
+  }
+
+  options.onFallback();
+  openManualCopyPanel({
+    doc: options.doc,
+    anchor: options.anchor,
+    triggerButton: options.triggerButton,
+    sourceLabel: options.sourceLabel,
+    text: options.text,
+  });
+  return outcome;
 }
