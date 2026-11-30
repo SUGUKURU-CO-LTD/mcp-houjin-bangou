@@ -50,13 +50,24 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
       await closeServer();
     });
 
-    it('normalizeOrigin / parseAllowedOrigins が末尾スラッシュや大文字小文字を正規化する', () => {
+    it('normalizeOrigin / parseAllowedOrigins が末尾スラッシュや大文字小文字を正規化し、パス・クエリ・ユーザー情報付きを拒否する', () => {
       expect(normalizeOrigin('HTTPS://Claude.AI/')).toBe('https://claude.ai');
+      expect(normalizeOrigin('https://claude.ai/', false)).toBe('');
+      expect(normalizeOrigin('https://claude.ai/evil')).toBe('');
+      expect(normalizeOrigin('https://attacker@claude.ai')).toBe('');
+      expect(normalizeOrigin('https://user:pass@claude.ai')).toBe('');
+      expect(normalizeOrigin('https://claude.ai?foo=bar')).toBe('');
+      expect(normalizeOrigin('https://claude.ai?')).toBe('');
+      expect(normalizeOrigin('https://claude.ai#frag')).toBe('');
+      expect(normalizeOrigin('https://claude.ai#')).toBe('');
       expect(normalizeOrigin('null')).toBe('');
       expect(normalizeOrigin('not-a-url')).toBe('');
-      const set = parseAllowedOrigins('https://claude.ai/, https://chatgpt.com , ');
+      const set = parseAllowedOrigins(
+        'https://claude.ai/, https://chatgpt.com , https://evil.example/path, https://u@claude.ai',
+      );
       expect(set.has('https://claude.ai')).toBe(true);
       expect(set.has('https://chatgpt.com')).toBe(true);
+      expect(set.size).toBe(2);
     });
 
     it('Origin ヘッダーが無いリクエスト（サーバー間通信・CLI・ヘルスチェック）は許可される', async () => {
@@ -127,8 +138,17 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
       expect(allowMethods).not.toContain('GET');
     });
 
-    it('ALLOWED_ORIGINS に含まれない不正な Origin ヘッダーは /mcp で HTTP 403 を返し、公開ディスカバリ・ヘルスチェックは参照可能とする', async () => {
-      for (const badOrigin of ['https://evil.example.com', 'http://localhost:9999', 'null']) {
+    it('ALLOWED_ORIGINS に含まれない不正な Origin ヘッダー（パス・ユーザー情報・末尾スラッシュ偽装含む）は /mcp で HTTP 403 を返し、公開ディスカバリ・ヘルスチェックは参照可能とする', async () => {
+      for (const badOrigin of [
+        'https://evil.example.com',
+        'http://localhost:9999',
+        'null',
+        'https://claude.ai/evil',
+        'https://attacker@claude.ai',
+        'https://claude.ai?foo=bar',
+        'https://claude.ai#frag',
+        'https://claude.ai/',
+      ]) {
         const mcpRes = await fetch(`${baseUrl}/mcp`, {
           method: 'POST',
           headers: {
@@ -139,6 +159,7 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
           body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'ping' }),
         });
         expect(mcpRes.status).toBe(403);
+        expect(mcpRes.headers.get('access-control-allow-origin')).toBeNull();
         const body = (await mcpRes.json()) as { error?: { message?: string } };
         expect(body.error?.message).toContain('Forbidden: Origin not allowed');
 
@@ -150,6 +171,7 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
           },
         });
         expect(optionsRes.status).toBe(403);
+        expect(optionsRes.headers.get('access-control-allow-origin')).toBeNull();
 
         // 公開メタデータエンドポイントはブラウザベースのレジストリクローラ・検証ツールから参照可能
         const healthRes = await fetch(`${baseUrl}/health`, {

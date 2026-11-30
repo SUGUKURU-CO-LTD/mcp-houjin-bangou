@@ -133,7 +133,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           callback(null, true);
           return;
         }
-        const normalized = normalizeOrigin(origin);
+        const normalized = normalizeOrigin(origin, false);
         callback(null, allowedOriginsSet.has(normalized));
       },
       methods: ['POST', 'OPTIONS'],

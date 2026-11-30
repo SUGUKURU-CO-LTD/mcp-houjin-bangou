@@ -19,16 +19,40 @@ export const RATE_LIMIT_ERROR_MESSAGE =
   '利用上限（レート制限）に達しました。しばらく待ってから再試行してください。';
 
 /**
- * Origin 文字列を正規化する（小文字化・末尾スラッシュ除去、不正なURLや 'null' は空文字を返す）
+ * Origin 文字列を正規化する（小文字化・任意で末尾スラッシュ除去）。
+ * RFC 6454 の origin 形式 (`scheme://host[:port]`) に違反するパス・クエリ・フラグメント・
+ * ユーザー情報 (`user@host`)、空白混入、不正な URL、`'null'` は空文字を返す。
  */
-export function normalizeOrigin(origin: string): string {
-  const trimmed = origin.trim().replace(/\/+$/, '');
-  if (!trimmed || trimmed.toLowerCase() === 'null') {
+export function normalizeOrigin(origin: string, allowTrailingSlash = true): string {
+  const rawTrimmed = origin.trim();
+  if (!rawTrimmed || rawTrimmed.toLowerCase() === 'null') {
+    return '';
+  }
+  const trimmed = allowTrailingSlash ? rawTrimmed.replace(/\/+$/, '') : rawTrimmed;
+  if (
+    !trimmed ||
+    trimmed.includes('?') ||
+    trimmed.includes('#') ||
+    trimmed.includes('@') ||
+    /\s/.test(trimmed)
+  ) {
     return '';
   }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    if (
+      parsed.pathname !== '/' ||
+      parsed.search !== '' ||
+      parsed.hash !== '' ||
+      parsed.username !== '' ||
+      parsed.password !== ''
+    ) {
+      return '';
+    }
+    if (!allowTrailingSlash && rawTrimmed.endsWith('/')) {
       return '';
     }
     return parsed.origin.toLowerCase();
@@ -69,7 +93,7 @@ export function createOriginValidationMiddleware(allowedOrigins: Set<string>): R
       return;
     }
 
-    const normalized = normalizeOrigin(rawOrigin);
+    const normalized = normalizeOrigin(rawOrigin, false);
     if (!normalized || !allowedOrigins.has(normalized)) {
       res.status(403).json({
         jsonrpc: '2.0',

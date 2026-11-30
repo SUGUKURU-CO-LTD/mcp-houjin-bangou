@@ -15,12 +15,14 @@ import {
   type CompleteRequest,
   type CompleteResult,
 } from '@modelcontextprotocol/sdk/types.js';
-import { normalizeCompanyName } from '../domain/normalizer.js';
+import { normalizeCompanyName, sanitizeCompanyNameInput } from '../domain/normalizer.js';
 import { PREFECTURE_CODES } from '../domain/prefecture-codes.js';
 import type { McpLogger } from '../lib/mcp-logger.js';
 import { extractTraceFromMcpExtra } from '../lib/trace-context.js';
 
 const MAX_COMPLETION_VALUES = 20;
+const MAX_COMPANY_NAME_COMPLETION_LENGTH = 200;
+const MAX_COMPANY_LIST_COMPLETION_LENGTH = 2000;
 
 const REGISTERED_PROMPTS = new Set([
   'company-master-record',
@@ -55,11 +57,14 @@ function toCompletionResult(allUniqueValues: string[]): CompleteResult {
 }
 
 function completeCompanyNameCandidates(rawValue: string): CompleteResult {
-  const trimmed = rawValue.trim();
-  if (trimmed.length === 0) {
+  if (rawValue.length > MAX_COMPANY_NAME_COMPLETION_LENGTH) {
     return EMPTY_COMPLETION;
   }
-  const normalized = normalizeCompanyName(trimmed);
+  const sanitized = sanitizeCompanyNameInput(rawValue);
+  if (!sanitized.ok) {
+    return EMPTY_COMPLETION;
+  }
+  const normalized = normalizeCompanyName(sanitized.sanitized);
   const uniqueNames = Array.from(new Set(normalized.normalized_candidates.map((c) => c.name)));
   return toCompletionResult(uniqueNames);
 }
@@ -76,7 +81,11 @@ function completePrefectureHint(rawValue: string): CompleteResult {
 }
 
 function completeCompanyListLastLine(rawValue: string): CompleteResult {
-  if (rawValue.length === 0 || rawValue.endsWith('\n')) {
+  if (
+    rawValue.length === 0 ||
+    rawValue.length > MAX_COMPANY_LIST_COMPLETION_LENGTH ||
+    rawValue.endsWith('\n')
+  ) {
     return EMPTY_COMPLETION;
   }
   const lines = rawValue.split('\n');
@@ -84,13 +93,13 @@ function completeCompanyListLastLine(rawValue: string): CompleteResult {
     return EMPTY_COMPLETION;
   }
   const lastLine = lines[lines.length - 1] ?? '';
-  const trimmedLast = lastLine.trim();
-  if (trimmedLast.length === 0) {
+  const sanitizedLast = sanitizeCompanyNameInput(lastLine);
+  if (!sanitizedLast.ok) {
     return EMPTY_COMPLETION;
   }
   const prefixLines = lines.slice(0, -1);
   const prefix = prefixLines.length > 0 ? `${prefixLines.join('\n')}\n` : '';
-  const normalized = normalizeCompanyName(trimmedLast);
+  const normalized = normalizeCompanyName(sanitizedLast.sanitized);
   const uniqueFullTexts = Array.from(
     new Set(normalized.normalized_candidates.map((c) => `${prefix}${c.name}`)),
   );

@@ -367,8 +367,10 @@ function normalizeKatakanaChoonpu(text: string): string {
   );
 }
 
-const ZERO_WIDTH_FORMAT_REGEX = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
+const INVISIBLE_FORMAT_REGEX =
+  /[\u00AD\u061C\u115F\u1160\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0]/g;
 const VARIATION_SELECTOR_REGEX = /[\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]/gu;
+const LINE_BREAK_OR_TAB_REGEX = /[\r\n\t\u2028\u2029]+/g;
 
 /**
  * 制御文字（タブ \x09・LF \x0A・CR \x0D を除く C0/C1 制御文字、特に PostgreSQL UTF-8 で
@@ -394,16 +396,18 @@ export type SanitizedCompanyNameResult =
   { ok: true; sanitized: string } | { ok: false; reason: 'control_char' | 'empty' };
 
 /**
- * 法人名入力をサニタイズし、制御文字（NUL バイト等）や空白・ゼロ幅文字・異体字セレクタのみの
- * 実質空文字入力を検出する。
+ * 法人名入力をサニタイズし、制御文字（NUL バイト等）や空白・ゼロ幅/Bidi制御文字・異体字セレクタのみの
+ * 実質空文字入力を検出する。併せて改行・タブを単一の半角空白へ正規化する。
  */
 export function sanitizeCompanyNameInput(raw: string): SanitizedCompanyNameResult {
   if (hasDisallowedControlChar(raw)) {
     return { ok: false, reason: 'control_char' };
   }
   const sanitized = raw
-    .replace(ZERO_WIDTH_FORMAT_REGEX, '')
+    .replace(INVISIBLE_FORMAT_REGEX, '')
     .replace(VARIATION_SELECTOR_REGEX, '')
+    .replace(LINE_BREAK_OR_TAB_REGEX, ' ')
+    .replace(/ {2,}/g, ' ')
     .trim();
   if (sanitized.length === 0) {
     return { ok: false, reason: 'empty' };
@@ -418,7 +422,7 @@ export function sanitizeCompanyNameInput(raw: string): SanitizedCompanyNameResul
  * @returns 最大10件の正規化候補
  */
 export function normalizeCompanyName(raw: string): NormalizerResult {
-  const trimmed = raw.replace(ZERO_WIDTH_FORMAT_REGEX, '').trim();
+  const trimmed = raw.replace(INVISIBLE_FORMAT_REGEX, '').trim();
   if (trimmed.length === 0) {
     return {
       original: raw,
@@ -430,8 +434,8 @@ export function normalizeCompanyName(raw: string): NormalizerResult {
 
   const appliedRules: string[] = [];
 
-  // Rule 7: 空白類の揃え (NFKC で全角→半角 の前段、連続空白の除去)
-  let work = trimmed.replace(/[\t\u3000]+/g, ' ').replace(/ {2,}/g, ' ');
+  // Rule 7: 空白類・改行の揃え (NFKC で全角→半角 の前段、連続空白の除去)
+  let work = trimmed.replace(/[\r\n\t\u2028\u2029\u3000]+/g, ' ').replace(/ {2,}/g, ' ');
   if (work !== trimmed) appliedRules.push('rule7_whitespace');
 
   // Rule 4: NFKC 正規化 (半角/全角英数字・㈱/㈲/㍿ 等の揃え)

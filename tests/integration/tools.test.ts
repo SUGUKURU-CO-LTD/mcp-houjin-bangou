@@ -562,10 +562,56 @@ describe('MCP Tools integration (via in-memory transport with listTools AJV acti
     expect(structured.legal_type).toBe('株式会社');
     expect(structured.search_query_optimized).toBe('高橋商事');
 
+    // Legal-type-only inputs must expand cleanly without doubling (e.g. never "株式会社株式会社" or "株式会社(株)")
+    for (const [rawName, expectedName, expectedLegalType] of [
+      ['株式会社', '株式会社', '株式会社'],
+      ['(株)', '株式会社', '株式会社'],
+      ['株式會社', '株式会社', '株式会社'],
+      ['合同会社', '合同会社', '合同会社'],
+    ] as const) {
+      const legalOnlyRes = await client.callTool({
+        name: 'normalize_company_name',
+        arguments: { raw_name: rawName },
+      });
+      expect(legalOnlyRes.isError).toBeFalsy();
+      expect(legalOnlyRes.structuredContent).toEqual({
+        normalized_name: expectedName,
+        legal_type: expectedLegalType,
+        search_query_optimized: expectedName,
+      });
+    }
+
+    // Embedded line breaks / tabs and inline Bidi marks are normalized cleanly
+    const multilineRes = await client.callTool({
+      name: 'normalize_company_name',
+      arguments: { raw_name: 'トヨタ\n自動車' },
+    });
+    expect(multilineRes.isError).toBeFalsy();
+    expect(multilineRes.structuredContent).toEqual({
+      normalized_name: 'トヨタ 自動車',
+      legal_type: null,
+      search_query_optimized: 'トヨタ 自動車',
+    });
+
+    const bidiInlineRes = await client.callTool({
+      name: 'normalize_company_name',
+      arguments: { raw_name: '株式会社\u202Eトヨタ' },
+    });
+    expect(bidiInlineRes.isError).toBeFalsy();
+    expect(bidiInlineRes.structuredContent).toEqual({
+      normalized_name: '株式会社トヨタ',
+      legal_type: '株式会社',
+      search_query_optimized: 'トヨタ',
+    });
+
     for (const invalid of [
       '   ',
       '\u3000',
       '\u200B',
+      '\u200E\u200F',
+      '\u202E',
+      '\u2066\u2069',
+      '\u3164',
       '\uFE0F',
       '\u{E0100}',
       '\u0000',
@@ -695,6 +741,15 @@ describe('MCP Completion integration', () => {
     });
     expect(listRes.completion.values.length).toBeGreaterThan(0);
     expect(listRes.completion.values[0]).toContain('トヨタ自動車株式会社\n');
+
+    // Disallowed control chars, Bidi-only inputs, and overly long strings return empty completion safely
+    for (const badValue of ['\u202E', '\u200B', 'テスト\u0000', 'あ'.repeat(201)]) {
+      const badComp = await client.complete({
+        ref: { type: 'ref/prompt', name: 'company-master-record' },
+        argument: { name: 'company_name', value: badValue },
+      });
+      expect(badComp.completion.values).toEqual([]);
+    }
   });
 });
 

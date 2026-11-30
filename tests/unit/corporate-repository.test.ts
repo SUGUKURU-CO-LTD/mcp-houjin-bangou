@@ -22,6 +22,7 @@ import {
   buildPriorityExactNames,
   MAX_SEARCH_VARIANTS,
 } from '../../src/repository/corporate-repository.js';
+import { sanitizeCompanyNameInput } from '../../src/domain/normalizer.js';
 import { encodeNameSearchCursor } from '../../src/lib/pagination.js';
 import { NTA_CORPORATE_HOST_ATTRIBUTION } from '../../src/lib/tool-response.js';
 import type { DbClient } from '../../src/db/client.js';
@@ -838,6 +839,10 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
         '\u3000',
         '\t\n ',
         '\u200B',
+        '\u200E\u200F',
+        '\u202E',
+        '\u2066\u2069',
+        '\u3164',
         '\uFEFF',
         '\uFE0F',
         '\u{E0100}',
@@ -852,6 +857,15 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
         }
       }
       expect(queryCount).toBe(0);
+    });
+
+    it('改行やタブ・インラインBidi制御文字を含む商号入力でもサニタイズ後に空白除去バリアントを生成すること', () => {
+      const sanitized = sanitizeCompanyNameInput('トヨタ\r\n\t\u202E自動車');
+      expect(sanitized).toEqual({ ok: true, sanitized: 'トヨタ 自動車' });
+      if (!sanitized.ok) return;
+      const variants = buildSearchNameVariants(sanitized.sanitized);
+      expect(variants).toContain('トヨタ自動車');
+      expect(variants).toContain('トヨタ 自動車');
     });
 
     it('Stage 1 ヒット後に Stage 2 がタイムアウトして縮退返却した場合は total_count を null（不明）とすること', async () => {
