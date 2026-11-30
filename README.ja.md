@@ -4,6 +4,8 @@
 
 [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_MCP_Server-111111?logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=houjin-bangou&config=eyJ1cmwiOiJodHRwczovL2hvdWppbi5tY3Auc3VndS1rdXJ1LmNvLmpwL21jcCJ9)
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=houjin-bangou&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp%22%7D)
+[![ChatGPT Plugin](https://img.shields.io/badge/ChatGPT-Plugin_Live-10A37F?logo=openai&logoColor=white)](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2)
+[![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-jp.co.sugu--kuru-1F4E79)](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou)
 [![npm version](https://img.shields.io/npm/v/@sugukuru/mcp-houjin-bangou.svg)](https://www.npmjs.com/package/@sugukuru/mcp-houjin-bangou)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/actions/workflows/ci.yml/badge.svg)](https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/actions/workflows/ci.yml)
@@ -16,8 +18,10 @@
 
 ## 30秒で導入（APIキー不要・ホスト版）
 
-エンドポイント **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** を追加するだけで、全5ツール・4プロンプト・インタラクティブ MCP Apps UI を即座に利用できます。
+エンドポイント **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** を追加するだけで、全5ツール・4プロンプト・インタラクティブ MCP Apps UI を即座に利用できます（[Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou) に `jp.co.sugu-kuru/mcp-houjin-bangou` として公開中）。
 
+- **ChatGPT（公開プラグイン）**:
+  [ChatGPT プラグインページ（Japan Company & Invoice Check）](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2) からワンクリックで接続できます（認証不要）。
 - **Claude Code（1行コマンド）**:
   ```bash
   claude mcp add --transport http houjin-bangou https://houjin.mcp.sugu-kuru.co.jp/mcp
@@ -26,10 +30,10 @@
   ```bash
   agy plugin install https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou
   ```
-- **Claude Desktop / Claude.ai / ChatGPT（非エンジニア向け GUI 3ステップ）**:
+- **Claude Desktop / Claude.ai / ChatGPT（カスタムコネクタ GUI 3ステップ）**:
   1. **設定（Settings）** → **コネクタ（Connectors）** → **カスタムコネクタを追加** を開く。
   2. リモート MCP サーバー URL に `https://houjin.mcp.sugu-kuru.co.jp/mcp` を入力して保存（認証不要）。
-  3. チャットで「スグクル株式会社の法人番号とインボイス登録状況を教えて」「請求書の T9340001026142 が 2026-10-01 時点で有効か確認して」と話しかけるだけ！
+  3. チャットで「鹿児島県のスグクル株式会社の法人番号とインボイス登録状況を教えて」「請求書の T9340001026142 が 2026-10-01 時点で有効か確認して」と話しかけるだけ！
 
 ---
 
