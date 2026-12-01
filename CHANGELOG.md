@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **プライバシーポリシー第 4 節の先行同期更新**:
   - `docs/policy/privacy-policy.md`（および英語版・公式サイト）に法人番号指定年月日・英語表記・法人限定の国内外区分を明記し、個人事業者の国内外区分を保持・出力しないことを明文化。
+- **本番依存関係 `cross-spawn` の脆弱性対応（GHSA-ghv9-86vm-4v8m）**:
+  - `@modelcontextprotocol/sdk` 経由の間接依存 `cross-spawn` を `>=7.1.0` へ更新し、`pnpm audit --prod --audit-level=high` 検出ゼロを維持。
 
 ## [1.1.4] - 2026-11-30
 
