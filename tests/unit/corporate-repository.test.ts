@@ -18,6 +18,9 @@ import {
   toHalfWidthAscii,
   toFullWidthAscii,
   buildAsciiWidthSearchVariants,
+  buildEnglishAddress,
+  buildEnglishSearchVariants,
+  buildFuriganaSearchVariants,
   buildSearchNameVariants,
   buildPriorityExactNames,
   MAX_SEARCH_VARIANTS,
@@ -920,6 +923,162 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
       expect(res.value.results[0]?.corporate_number).toBe('9340001026142');
       expect(res.value.total_count).toBeNull();
       expect(res.value.next_cursor).toBeNull();
+    });
+  });
+
+  describe('Phase 1: buildEnglishAddress / buildEnglishSearchVariants / buildFuriganaSearchVariants / ライフサイクル項目', () => {
+    it('buildEnglishAddress が en_address_outside を優先し、なければ city + prefecture を結合して返す', () => {
+      expect(buildEnglishAddress('999 Foreign St, NY', 'Kirishima-shi', 'Kagoshima')).toBe(
+        '999 Foreign St, NY',
+      );
+      expect(buildEnglishAddress('', '1-2-32 Kokubuchuo, Kirishima-shi', 'Kagoshima')).toBe(
+        '1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima',
+      );
+      expect(buildEnglishAddress(null, 'Chiyoda-ku', null)).toBe('Chiyoda-ku');
+      expect(buildEnglishAddress('', '', null)).toBeNull();
+    });
+
+    it('buildEnglishSearchVariants が全角英字を半角化し、英語法人格サフィックスを除去しつつ3コードポイント未満を除外する', () => {
+      expect(buildEnglishSearchVariants('Ａｐｐｌｅ　Ｊａｐａｎ')).toEqual(['Apple Japan']);
+      const inc = buildEnglishSearchVariants('Apple Japan, Inc.');
+      expect(inc).toContain('Apple Japan, Inc.');
+      expect(inc).toContain('Apple Japan');
+      expect(inc.length).toBeLessThanOrEqual(4);
+
+      const corp = buildEnglishSearchVariants('Sony Group Corporation');
+      expect(corp).toContain('Sony Group Corporation');
+      expect(corp).toContain('Sony Group');
+
+      const coLtd = buildEnglishSearchVariants('Toyota Motor Co., Ltd.');
+      expect(coLtd).toContain('Toyota Motor');
+
+      // 3文字未満のコア（"XY Inc." -> "XY"）は pg_trgm 保護のため除外する
+      const shortCore = buildEnglishSearchVariants('XY Inc.');
+      expect(shortCore).toContain('XY Inc.');
+      expect(shortCore).not.toContain('XY');
+
+      expect(buildEnglishSearchVariants('AB')).toEqual([]);
+      expect(buildEnglishSearchVariants('株式会社スグクル')).toEqual([]);
+    });
+
+    it('buildFuriganaSearchVariants が全銀協カナ・半角カナ・ひらがなを展開し、2文字コアでも安全に生成する', () => {
+      const zengin = buildFuriganaSearchVariants('ｶ)ｽｸﾞｸﾙ', false);
+      expect(zengin.isZenginOrKanaQuery).toBe(true);
+      expect(zengin.priorityFurigana).toContain('カブシキガイシャスグクル');
+      expect(zengin.priorityFurigana).toContain('スグクルカブシキガイシャ');
+      expect(zengin.priorityFurigana).toContain('スグクル');
+      expect(zengin.stage2Furigana).toContain('スグクル');
+
+      const shortZengin = buildFuriganaSearchVariants('ｶ)ｱｲ', false);
+      expect(shortZengin.isZenginOrKanaQuery).toBe(true);
+      expect(shortZengin.priorityFurigana).toContain('アイ');
+      expect(shortZengin.priorityFurigana).toContain('カブシキガイシャアイ');
+      expect(shortZengin.stage2Furigana).toContain('アイ');
+      expect(shortZengin.stage2Furigana).toContain('カブシキガイシャアイ');
+
+      const hira = buildFuriganaSearchVariants('すぐくる', false);
+      expect(hira.isZenginOrKanaQuery).toBe(true);
+      expect(hira.priorityFurigana).toContain('スグクル');
+      expect(hira.stage2Furigana).toContain('スグクル');
+
+      const kanji = buildFuriganaSearchVariants('株式会社スグクル', false);
+      expect(kanji.isZenginOrKanaQuery).toBe(false);
+      expect(kanji.priorityFurigana).toEqual([]);
+      expect(kanji.stage2Furigana).toEqual([]);
+    });
+
+    it('lookupByNumber が en_name, en_address, assignment_date, change_date, process_code, process_label を返し空文字を null 正規化する', async () => {
+      const richRecord = {
+        ...mockCorporateData[0],
+        corporateNumber: '9340001026142',
+        name: 'スグクル株式会社',
+        process: '11',
+        assignmentDate: '2023-12-01',
+        changeDate: '2026-07-15',
+        enName: 'Sugukuru Co., Ltd.',
+        enPrefectureName: 'Kagoshima',
+        enCityName: '1-2-32 Kokubuchuo, Kirishima-shi',
+        enAddressOutside: '',
+      };
+      const db = createMockDb([richRecord]);
+      const provider = new DbCorporateDataProvider(db);
+
+      const res = await provider.lookupByNumber('9340001026142');
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+
+      expect(res.value.corporation.en_name).toBe('Sugukuru Co., Ltd.');
+      expect(res.value.corporation.en_address).toBe('1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima');
+      expect(res.value.corporation.assignment_date).toBe('2023-12-01');
+      expect(res.value.corporation.change_date).toBe('2026-07-15');
+      expect(res.value.corporation.process_code).toBe('11');
+      expect(res.value.corporation.process_label).toBe('商号又は名称の変更');
+    });
+
+    it('Stage 2 AST: name 句が enName / furigana より先頭に配置され、ｶ)ｱｲ で 3文字未満の %..% パターンを発行しないこと', async () => {
+      const capturedConditions: unknown[] = [];
+      const astInspectDb = {
+        select: (fields?: unknown) => ({
+          from: () => ({
+            where: (cond?: unknown) => {
+              if (fields && typeof fields === 'object' && 'dataAsOf' in (fields as object)) {
+                return {
+                  orderBy: () => ({
+                    limit: () => Promise.resolve([{ id: 1, dataAsOf: currentDataAsOf }]),
+                  }),
+                };
+              }
+              capturedConditions.push(cond);
+              return {
+                orderBy: () => ({
+                  limit: () => ({
+                    offset: () => Promise.resolve([]),
+                  }),
+                }),
+              };
+            },
+          }),
+        }),
+      } as unknown as DbClient;
+
+      function collectLikePatterns(
+        node: unknown,
+        out: string[] = [],
+        visited = new Set<unknown>(),
+      ): string[] {
+        if (typeof node === 'string') {
+          if (node.startsWith('%') || node.endsWith('%')) {
+            out.push(node);
+          }
+          return out;
+        }
+        if (!node || typeof node !== 'object' || visited.has(node)) return out;
+        visited.add(node);
+        if (Array.isArray(node)) {
+          for (const item of node) collectLikePatterns(item, out, visited);
+        } else {
+          for (const val of Object.values(node)) collectLikePatterns(val, out, visited);
+        }
+        return out;
+      }
+
+      const provider = new DbCorporateDataProvider(astInspectDb);
+
+      // 1. 英語逆引き: Stage 2 先頭の文字列パターンは name 句、後半に en_name 句が続く
+      capturedConditions.length = 0;
+      await provider.searchByName('Ａｐｐｌｅ　Ｊａｐａｎ');
+      const enLiterals = collectLikePatterns(capturedConditions[1]);
+      expect(enLiterals[0]).toBe('%Ａｐｐｌｅ　Ｊａｐａｎ%');
+      expect(enLiterals).toContain('%Apple Japan%');
+
+      // 2. 2文字コアの全銀協カナ (ｶ)ｱｲ): '%アイ%' を含まず 'アイ%'（前方一致）のみ含まれること
+      capturedConditions.length = 0;
+      await provider.searchByName('ｶ)ｱｲ');
+      const shortZenginLiterals = collectLikePatterns(capturedConditions[1]);
+      expect(shortZenginLiterals[0]).toBe('%株式会社アイ%');
+      expect(shortZenginLiterals).not.toContain('%アイ%');
+      expect(shortZenginLiterals).toContain('アイ%');
+      expect(shortZenginLiterals).toContain('%カブシキガイシャアイ%');
     });
   });
 });

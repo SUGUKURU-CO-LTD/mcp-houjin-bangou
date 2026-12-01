@@ -1,7 +1,7 @@
 {
   "name": "houjin-bangou",
   "displayName": "Japan Corporate & Invoice Check — 法人番号・インボイス照会 (SUGUKURU)",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "description": "MCP App for Japanese National Corporate Number (法人番号 / houjin-bangou) and Qualified Invoice Issuer (適格請求書・インボイス / T-number) lookup & KYB verification using National Tax Agency of Japan public data, with interactive UI cards and company-name normalization.",
   "publisher": "sugukuru",
   "author": {

@@ -156,6 +156,8 @@ describe('DbInvoiceDataProvider unit tests', () => {
       if (result.ok) {
         expect(result.value.status).toBe('not_found');
         expect(result.value.business_type).toBe('unknown');
+        expect(result.value.country).toBeNull();
+        expect(result.value.periods).toEqual([]);
         expect(result.value.corporate_name).toBeNull();
         expect(result.value.location).toBeNull();
         expect(result.value.registration_date).toBeNull();
@@ -609,8 +611,163 @@ describe('DbInvoiceDataProvider unit tests', () => {
         expect(result.ok).toBe(true);
         if (result.ok) {
           expect(result.value.business_type).toBe('unknown');
+          expect(result.value.country).toBeNull();
           expect(result.value.corporate_name).toBeNull();
           expect(result.value.location).toBeNull();
+        }
+      });
+    });
+
+    describe('Phase 1: 国内外区分 (country) の厳格 R5 ゲートおよび登録期間履歴 (periods)', () => {
+      it('法人 (kind="2"): country="1"/"2"/"3" を domestic / specified_foreign / other_foreign に変換し、不正値は null とすること', async () => {
+        for (const [rawCode, expected] of [
+          ['1', 'domestic'],
+          ['2', 'specified_foreign'],
+          ['3', 'other_foreign'],
+          ['9', null],
+          ['', null],
+          [null, null],
+        ] as const) {
+          const mockDb = createMockDb({
+            rows: [
+              {
+                registrationNumber: 'T9340001026142',
+                sequenceNumber: '1',
+                process: '01',
+                kind: '2',
+                country: rawCode,
+                latest: '1',
+                registrationDate: '2023-10-01',
+                legalName: 'テスト法人株式会社',
+                headOfficeAddress: '東京都千代田区',
+                cancelDate: null,
+                expireDate: null,
+              },
+            ],
+          });
+          const provider = new DbInvoiceDataProvider(mockDb);
+          const result = await provider.lookupByRegistrationNumber('T9340001026142');
+          expect(result.ok).toBe(true);
+          if (result.ok) {
+            expect(result.value.country).toBe(expected);
+            expect(result.value.periods).toEqual([
+              {
+                registration_date: '2023-10-01',
+                cancellation_date: null,
+                expiration_date: null,
+              },
+            ]);
+          }
+        }
+      });
+
+      it('人格のない社団等 (kind="2", declaredAddress): country が正しく返却されること', async () => {
+        const mockDb = createMockDb({
+          rows: [
+            {
+              registrationNumber: 'T8000000000000',
+              sequenceNumber: '1',
+              process: '01',
+              kind: '2',
+              country: '2',
+              latest: '1',
+              registrationDate: '2023-10-01',
+              legalName: '国外任意団体',
+              headOfficeAddress: null,
+              declaredAddress: 'Foreign Address',
+              cancelDate: null,
+              expireDate: null,
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T8000000000000');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.business_type).toBe('other');
+          expect(result.value.country).toBe('specified_foreign');
+        }
+      });
+
+      it('厳格 R5 ゲート: 個人事業者 (kind="1") は DB に country が残存していても常に country === null となること', async () => {
+        for (const rawCountry of ['1', '2', '3']) {
+          const mockDb = createMockDb({
+            rows: [
+              {
+                registrationNumber: 'T1000000000001',
+                sequenceNumber: '1',
+                process: '01',
+                kind: '1',
+                country: rawCountry,
+                latest: '1',
+                registrationDate: '2023-10-01',
+                legalName: '山田 太郎',
+                headOfficeAddress: '東京都世田谷区',
+                cancelDate: null,
+                expireDate: null,
+              },
+            ],
+          });
+          const provider = new DbInvoiceDataProvider(mockDb);
+          const result = await provider.lookupByRegistrationNumber('T1000000000001');
+          expect(result.ok).toBe(true);
+          if (result.ok) {
+            expect(result.value.business_type).toBe('individual');
+            expect(result.value.country).toBeNull();
+            expect(result.value.corporate_name).toBeNull();
+            expect(result.value.location).toBeNull();
+          }
+        }
+      });
+
+      it('referenceDate 未指定時でも periods が登録年月日昇順で常に返却されること（再登録履歴対応）', async () => {
+        const mockDb = createMockDb({
+          rows: [
+            {
+              registrationNumber: 'T6000000000006',
+              sequenceNumber: '2',
+              process: '01',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2024-10-01',
+              cancelDate: null,
+              expireDate: null,
+              legalName: '再登録企業',
+              headOfficeAddress: '東京都港区',
+            },
+            {
+              registrationNumber: 'T6000000000006',
+              sequenceNumber: '1',
+              process: '04',
+              kind: '2',
+              country: '1',
+              latest: '0',
+              registrationDate: '2023-10-01',
+              cancelDate: '2024-03-31',
+              expireDate: null,
+              legalName: '再登録企業',
+              headOfficeAddress: '東京都港区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T6000000000006');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.was_registered_on_reference_date).toBeNull();
+          expect(result.value.periods).toEqual([
+            {
+              registration_date: '2023-10-01',
+              cancellation_date: '2024-03-31',
+              expiration_date: null,
+            },
+            {
+              registration_date: '2024-10-01',
+              cancellation_date: null,
+              expiration_date: null,
+            },
+          ]);
         }
       });
     });

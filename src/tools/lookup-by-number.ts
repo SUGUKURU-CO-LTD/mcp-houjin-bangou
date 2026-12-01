@@ -19,8 +19,12 @@ import { extractTraceFromMcpExtra } from '../lib/trace-context.js';
 import { normalizeAndValidateCorporateNumber } from '../domain/check-digit.js';
 import { kindLabel } from '../domain/kind-codes.js';
 import { closeCauseLabel } from '../domain/close-cause-codes.js';
+import { processLabel } from '../domain/process-codes.js';
 import { getToolAnnotations, type DataSourceMode } from '../domain/tool-annotations.js';
-import type { DbCorporateDataProvider } from '../repository/corporate-repository.js';
+import {
+  buildEnglishAddress,
+  type DbCorporateDataProvider,
+} from '../repository/corporate-repository.js';
 import {
   createSuccessResponse,
   createErrorResponse,
@@ -46,10 +50,36 @@ export const CorporationInfoSchema = z
       .string()
       .nullable()
       .describe('Furigana reading in katakana if published; null otherwise'),
+    en_name: z
+      .string()
+      .nullable()
+      .describe('Registered English corporate name if published; null otherwise'),
+    en_address: z
+      .string()
+      .nullable()
+      .describe('Registered English head office address if published; null otherwise'),
     legal_type: z.string().describe('Corporate kind label in Japanese (e.g., 株式会社, 合同会社)'),
     location: z.string().describe('Published head office location (本店又は主たる事務所の所在地)'),
     post_code: z.string().nullable().describe('7-digit postal code without hyphen; null if absent'),
+    assignment_date: z
+      .string()
+      .nullable()
+      .describe('Corporate number assignment date (YYYY-MM-DD); null if absent'),
     update_date: z.string().describe('Last record update date (YYYY-MM-DD)'),
+    change_date: z
+      .string()
+      .nullable()
+      .describe('Date of the latest recorded change event (YYYY-MM-DD); null if absent'),
+    process_code: z
+      .string()
+      .nullable()
+      .describe(
+        'NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)',
+      ),
+    process_label: z
+      .string()
+      .nullable()
+      .describe('Japanese label for process_code (e.g., 新規, 商号又は名称の変更)'),
     status: z.enum(['active', 'closed']).describe("Registration status ('active' or 'closed')"),
     close_date: z.string().nullable().describe('Date of closure (YYYY-MM-DD); null if active'),
     close_cause: z
@@ -88,13 +118,19 @@ export type LookupByNumberInput = z.infer<typeof InputSchema>;
 export type LookupByNumberOutput = z.infer<typeof OutputSchema>;
 
 const DESCRIPTION_JA =
-  "13桁の法人番号を指定して、国税庁が公表している法人の基本3情報（名称・所在地・法人番号）と、法人種別・更新年月日・閉鎖の有無（合併等がある場合は承継先法人番号を含む）を返します。データの時点を併せて返します。 / Look up a Japanese corporation's published NTA details (official name, address, legal type, update date, active/closed status, and merger successor number) by its 13-digit corporate number.";
+  "13桁の法人番号を指定して、国税庁が公表している法人の基本3情報（名称・所在地・法人番号）と、英語表記・英語所在地・法人種別・指定年月日・更新年月日・直近の変更年月日および公表処理区分・閉鎖の有無（合併等がある場合は承継先法人番号を含む）を返します。データの時点を併せて返します。 / Look up a Japanese corporation's published NTA details (official name, English name/address, location, legal type, assignment/update/change dates, latest process code/label, active/closed status, and merger successor number) by its 13-digit corporate number.";
 
 export interface LookupByNumberDeps {
   ntaClient?: NtaClient;
   dbProvider?: DbCorporateDataProvider;
   dataSource?: DataSourceMode;
   logger: McpLogger;
+}
+
+function nonEmptyOrNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed !== '' ? trimmed : null;
 }
 
 function buildSummaryText(
@@ -108,10 +144,20 @@ function buildSummaryText(
 
   return [
     `${corporation.name}（法人番号: ${corporation.corporate_number}）の公表情報です。`,
+    ...(corporation.en_name ? [`英語表記: ${corporation.en_name}`] : []),
     `状態: ${corporation.status === 'active' ? '登記中 (active)' : `閉鎖 (closed${closeDate ? ` / 閉鎖日: ${closeDate}` : ''}${closeCause ? ` / 事由: ${closeCause}` : ''})`}`,
     ...(successor ? [`承継先法人番号: ${successor}`] : []),
     `法人種別: ${corporation.legal_type}`,
     `所在地: ${corporation.location}`,
+    ...(corporation.en_address ? [`英語所在地: ${corporation.en_address}`] : []),
+    ...(corporation.assignment_date ? [`指定年月日: ${corporation.assignment_date}`] : []),
+    ...(corporation.change_date
+      ? [
+          `直近変更: ${corporation.change_date}${corporation.process_label ? ` (${corporation.process_label})` : ''}`,
+        ]
+      : corporation.process_label
+        ? [`直近処理区分: ${corporation.process_label}`]
+        : []),
     ...(corporation.address_may_be_outdated
       ? ['※登記上の所在地の表記が、住居表示の実施等により現在の住所と異なる可能性があります。']
       : []),
@@ -210,14 +256,20 @@ export function registerLookupByNumberTool(server: McpServer, deps: LookupByNumb
         const corporationOutput: LookupByNumberOutput['corporation'] = {
           corporate_number: val.corporation.corporate_number,
           name: val.corporation.name,
-          name_kana: val.corporation.name_kana,
+          name_kana: nonEmptyOrNull(val.corporation.name_kana),
+          en_name: nonEmptyOrNull(val.corporation.en_name),
+          en_address: nonEmptyOrNull(val.corporation.en_address),
           legal_type: val.corporation.legal_type,
           location: val.corporation.location,
-          post_code: val.corporation.post_code,
+          post_code: nonEmptyOrNull(val.corporation.post_code),
+          assignment_date: nonEmptyOrNull(val.corporation.assignment_date),
           update_date: val.corporation.update_date,
+          change_date: nonEmptyOrNull(val.corporation.change_date),
+          process_code: nonEmptyOrNull(val.corporation.process_code),
+          process_label: nonEmptyOrNull(val.corporation.process_label),
           status: val.corporation.status,
-          close_date: val.corporation.close_date,
-          close_cause: val.corporation.close_cause,
+          close_date: nonEmptyOrNull(val.corporation.close_date),
+          close_cause: nonEmptyOrNull(val.corporation.close_cause),
           successor_corporate_number: successorCorporateNumber,
           address_may_be_outdated: val.corporation.address_may_be_outdated,
         };
@@ -350,11 +402,18 @@ export function registerLookupByNumberTool(server: McpServer, deps: LookupByNumb
           ? rawCorp.address_outside.trim()
           : `${rawCorp.prefecture_name ?? ''}${rawCorp.city_name ?? ''}${rawCorp.street_number ?? ''}`;
 
-      const nameKana =
-        rawCorp.furigana && rawCorp.furigana.trim() !== '' ? rawCorp.furigana.trim() : null;
-
-      const postCode =
-        rawCorp.post_code && rawCorp.post_code.trim() !== '' ? rawCorp.post_code.trim() : null;
+      const nameKana = nonEmptyOrNull(rawCorp.furigana);
+      const enName = nonEmptyOrNull(rawCorp.en_name);
+      const enAddress = buildEnglishAddress(
+        rawCorp.en_address_outside,
+        rawCorp.en_city_name,
+        rawCorp.en_prefecture_name,
+      );
+      const postCode = nonEmptyOrNull(rawCorp.post_code);
+      const assignmentDate = nonEmptyOrNull(rawCorp.assignment_date);
+      const changeDate = nonEmptyOrNull(rawCorp.change_date);
+      const processCode = nonEmptyOrNull(rawCorp.process);
+      const processLabelJa = processCode ? processLabel(processCode, 'ja') : null;
 
       const dataAsOf = parsed.header.lastUpdateDate;
       const attribution = NTA_CORPORATE_WEB_API_ATTRIBUTION;
@@ -363,10 +422,16 @@ export function registerLookupByNumberTool(server: McpServer, deps: LookupByNumb
         corporate_number: rawCorp.corporate_number,
         name: rawCorp.name,
         name_kana: nameKana,
+        en_name: enName,
+        en_address: enAddress,
         legal_type: kindLabel(rawCorp.kind, 'ja'),
         location,
         post_code: postCode,
+        assignment_date: assignmentDate,
         update_date: rawCorp.update_date,
+        change_date: changeDate,
+        process_code: processCode,
+        process_label: processLabelJa,
         status: isClosed ? 'closed' : 'active',
         close_date: closeDate,
         close_cause: closeCause,

@@ -3,6 +3,7 @@
     {
       "corporate_number": "5111101000006",
       "name": "株式会社検索対象除外",
+      "en_name": "Kensaku Taisho Jogai Co., Ltd.",
       "legal_type": "株式会社",
       "status": "active",
       "location": "東京都千代田区神田小川町",
@@ -12,6 +13,7 @@
     {
       "corporate_number": "8040001999013",
       "name": "株式会社商号変更後",
+      "en_name": null,
       "legal_type": "株式会社",
       "status": "active",
       "location": "千葉県千葉市中央区蘇我五丁目9番1号",

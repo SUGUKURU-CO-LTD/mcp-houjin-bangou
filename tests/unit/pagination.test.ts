@@ -125,4 +125,72 @@ describe('NameSearchCursor (B2 spec)', () => {
       expect(mismatch.reason).toBe('query_mismatch');
     }
   });
+
+  it('preserves valid target (1 or 3), defaults cleanly when omitted, and rejects invalid target values', () => {
+    const encodedTarget3 = encodeNameSearchCursor({
+      offset: 10,
+      data_as_of: '2026-10-12',
+      target: '3',
+    });
+    const decoded3 = decodeNameSearchCursor(encodedTarget3);
+    expect(decoded3?.target).toBe('3');
+
+    const encodedTarget1 = encodeNameSearchCursor({
+      offset: 20,
+      data_as_of: '2026-10-12',
+      target: '1',
+    });
+    const decoded1 = decodeNameSearchCursor(encodedTarget1);
+    expect(decoded1?.target).toBe('1');
+
+    const encodedOmitted = encodeNameSearchCursor({
+      offset: 30,
+      data_as_of: '2026-10-12',
+    });
+    const decodedOmitted = decodeNameSearchCursor(encodedOmitted);
+    expect(decodedOmitted).not.toBeNull();
+    expect(decodedOmitted?.target).toBeUndefined();
+
+    for (const badTarget of ['2', '4', '', 1, 3, null, true]) {
+      const encoded = Buffer.from(
+        JSON.stringify({ offset: 10, data_as_of: '2026-10-12', target: badTarget }),
+        'utf-8',
+      ).toString('base64url');
+      expect(decodeNameSearchCursor(encoded)).toBeNull();
+    }
+  });
+
+  it('preserves boolean zenginCore, defaults cleanly when omitted, and rejects non-boolean values', () => {
+    const encodedTrue = encodeNameSearchCursor({
+      offset: 10,
+      data_as_of: '2026-10-12',
+      zenginCore: true,
+    });
+    const decodedTrue = decodeNameSearchCursor(encodedTrue);
+    expect(decodedTrue?.zenginCore).toBe(true);
+
+    const encodedFalse = encodeNameSearchCursor({
+      offset: 20,
+      data_as_of: '2026-10-12',
+      zenginCore: false,
+    });
+    const decodedFalse = decodeNameSearchCursor(encodedFalse);
+    expect(decodedFalse?.zenginCore).toBe(false);
+
+    const encodedOmitted = encodeNameSearchCursor({
+      offset: 30,
+      data_as_of: '2026-10-12',
+    });
+    const decodedOmitted = decodeNameSearchCursor(encodedOmitted);
+    expect(decodedOmitted).not.toBeNull();
+    expect(decodedOmitted?.zenginCore).toBeUndefined();
+
+    for (const badZenginCore of ['true', 'false', 1, 0, null, {}]) {
+      const encoded = Buffer.from(
+        JSON.stringify({ offset: 10, data_as_of: '2026-10-12', zenginCore: badZenginCore }),
+        'utf-8',
+      ).toString('base64url');
+      expect(decodeNameSearchCursor(encoded)).toBeNull();
+    }
+  });
 });

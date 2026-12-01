@@ -104,6 +104,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   padding: max(0.75rem, var(--safe-area-top)) max(0.75rem, var(--safe-area-right))
@@ -199,6 +203,8 @@ h2 {
 }
 
 .kana,
+.en-name,
+.en-sub,
 .empty,
 .attribution,
 .disclaimer,
@@ -208,6 +214,14 @@ h2 {
   font-size: 0.75rem;
   margin: 0.25rem 0;
   text-wrap: pretty;
+}
+
+.en-name {
+  font-style: italic;
+}
+
+.en-sub {
+  margin: 0.125rem 0 0;
 }
 
 .address-warning {
@@ -328,6 +342,7 @@ h2 {
   background: var(--status-warning-bg);
 }
 
+.status.neutral,
 .status.not-found {
   color: var(--status-neutral-fg);
   background: var(--status-neutral-bg);
@@ -545,6 +560,93 @@ input[type='date'] {
   padding: 0.75rem;
 }
 
+.period-details {
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  padding: 0.375rem 0.625rem;
+}
+
+.period-details summary {
+  cursor: pointer;
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--ui-text);
+  min-block-size: var(--target-size);
+  display: flex;
+  align-items: center;
+}
+
+.period-timeline {
+  margin: 0.375rem 0 0.25rem;
+  padding-inline-start: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3125rem;
+}
+
+.period-item {
+  font-size: 0.8125rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.period-item.is-reference-match {
+  font-weight: 600;
+  color: var(--status-active-fg);
+}
+
+.period-match-badge {
+  border: 1px solid var(--status-active-fg);
+  border-radius: 999px;
+  background: var(--status-active-bg);
+  color: var(--status-active-fg);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  padding: 0.0625rem 0.4375rem;
+}
+
+.help-popover-wrap {
+  margin: 0.375rem 0 0.625rem;
+}
+
+.help-popover {
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  max-inline-size: min(26rem, 92vw);
+  padding: 0.875rem 1rem;
+  box-shadow: 0 8px 24px color-mix(in oklab, CanvasText 18%, transparent);
+}
+
+.help-popover[popover] {
+  margin: auto;
+}
+
+.help-popover[popover]:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+
+.help-popover-title {
+  font-size: 0.84375rem;
+  font-weight: 700;
+  margin: 0 0 0.375rem;
+}
+
+.help-popover-body {
+  color: var(--ui-text-muted);
+  font-size: 0.78125rem;
+  margin: 0.25rem 0;
+  text-wrap: pretty;
+}
+
+.help-popover-close {
+  margin-block-start: 0.5rem;
+}
+
 /* Search Results Table & Filter Toolbar */
 .summary {
   display: flex;
@@ -729,5 +831,11 @@ footer {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

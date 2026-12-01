@@ -17,19 +17,42 @@ import type { DbClient } from '../db/client.js';
 import { datasetVersions, invoiceIssuers } from '../db/schema.js';
 import { Result } from '../lib/result.js';
 import { formatErrorWithCause } from '../lib/errors.js';
+import { isInvoiceCountryCode, type InvoiceCountryCode } from '../domain/invoice-codes.js';
 import { NTA_INVOICE_HOST_ATTRIBUTION, INVOICE_TAX_DISCLAIMER } from '../lib/tool-response.js';
 import { isTimeoutError } from './corporate-repository.js';
 
 export type InvoiceIssuerStatus = 'registered' | 'cancelled' | 'expired' | 'not_found';
 export type InvoiceBusinessType = 'corporation' | 'individual' | 'other' | 'unknown';
+export type InvoiceCountryCategory = 'domestic' | 'specified_foreign' | 'other_foreign';
+
+export interface InvoiceRegistrationPeriod {
+  registration_date: string;
+  cancellation_date: string | null;
+  expiration_date: string | null;
+}
+
+const COUNTRY_CODE_TO_CATEGORY: Record<InvoiceCountryCode, InvoiceCountryCategory> = {
+  '1': 'domestic',
+  '2': 'specified_foreign',
+  '3': 'other_foreign',
+};
+
+export function mapInvoiceCountryCode(code: string): InvoiceCountryCategory | null {
+  if (isInvoiceCountryCode(code)) {
+    return COUNTRY_CODE_TO_CATEGORY[code];
+  }
+  return null;
+}
 
 export interface LookupInvoiceIssuerResult {
   registration_number: string;
   status: InvoiceIssuerStatus;
   business_type: InvoiceBusinessType;
+  country: InvoiceCountryCategory | null;
   registration_date: string | null;
   cancellation_date: string | null;
   expiration_date: string | null;
+  periods: InvoiceRegistrationPeriod[];
   corporate_name: string | null;
   location: string | null;
   was_registered_on_reference_date: boolean | null;
@@ -75,9 +98,11 @@ function buildNotFoundResult(
     registration_number: registrationNumber,
     status: 'not_found',
     business_type: 'unknown',
+    country: null,
     registration_date: null,
     cancellation_date: null,
     expiration_date: null,
+    periods: [],
     corporate_name: null,
     location: null,
     was_registered_on_reference_date: null,
@@ -193,9 +218,13 @@ export class DbInvoiceDataProvider implements InvoiceDataProvider {
         businessType = 'unknown';
       }
 
-      // 名称・所在地の取得（厳格な許可リスト方式: kind === '2' の場合のみ公開し、個人・区分不明は常に null）
+      // 名称・所在地・国内外区分の取得（厳格な許可リスト方式: kind === '2' の場合のみ公開し、個人・区分不明は常に null）
       const canExposeIdentity = latestRow.kind === '2';
       const corporateName = canExposeIdentity ? (latestRow.legalName ?? null) : null;
+      const country: InvoiceCountryCategory | null =
+        canExposeIdentity && latestRow.country && isInvoiceCountryCode(latestRow.country)
+          ? mapInvoiceCountryCode(latestRow.country)
+          : null;
 
       let location: string | null = null;
       if (canExposeIdentity) {
@@ -206,50 +235,48 @@ export class DbInvoiceDataProvider implements InvoiceDataProvider {
           null;
       }
 
-      // 基準日時点の有効性判定 (was_registered_on_reference_date)
+      // 登録期間履歴 (periods) の構築と基準日時点の有効性判定 (was_registered_on_reference_date)
       // 履歴行（削除行 process='99' を除く）を登録年月日ごとにまとめ、各まとまりの最後の行の取消・失効年月日で登録期間を作る。
+      const periods: InvoiceRegistrationPeriod[] = [];
+      const groups = new Map<string, typeof sortedRows>();
+      for (const row of sortedRows) {
+        if (row.process === '99') continue;
+        const regDate = row.registrationDate?.trim();
+        if (!regDate) continue;
+        const group = groups.get(regDate) ?? [];
+        group.push(row);
+        groups.set(regDate, group);
+      }
+
+      for (const [regDate, groupRows] of groups.entries()) {
+        const lastGroupRow = groupRows[groupRows.length - 1];
+        const cancelDate =
+          lastGroupRow?.cancelDate && lastGroupRow.cancelDate.trim() !== ''
+            ? lastGroupRow.cancelDate.trim()
+            : null;
+        const expireDate =
+          lastGroupRow?.expireDate && lastGroupRow.expireDate.trim() !== ''
+            ? lastGroupRow.expireDate.trim()
+            : null;
+        periods.push({
+          registration_date: regDate,
+          cancellation_date: cancelDate,
+          expiration_date: expireDate,
+        });
+      }
+      periods.sort((a, b) => a.registration_date.localeCompare(b.registration_date));
+
       let wasRegisteredOnReferenceDate: boolean | null = null;
       if (referenceDate !== undefined) {
-        const periods: Array<{
-          registrationDate: string;
-          cancelDate: string | null;
-          expireDate: string | null;
-        }> = [];
-
-        const groups = new Map<string, typeof sortedRows>();
-        for (const row of sortedRows) {
-          if (row.process === '99') continue;
-          const regDate = row.registrationDate?.trim();
-          if (!regDate) continue;
-          const group = groups.get(regDate) ?? [];
-          group.push(row);
-          groups.set(regDate, group);
-        }
-
-        for (const [regDate, groupRows] of groups.entries()) {
-          const lastGroupRow = groupRows[groupRows.length - 1];
-          const cancelDate =
-            lastGroupRow?.cancelDate && lastGroupRow.cancelDate.trim() !== ''
-              ? lastGroupRow.cancelDate.trim()
-              : null;
-          const expireDate =
-            lastGroupRow?.expireDate && lastGroupRow.expireDate.trim() !== ''
-              ? lastGroupRow.expireDate.trim()
-              : null;
-          periods.push({
-            registrationDate: regDate,
-            cancelDate,
-            expireDate,
-          });
-        }
-
         if (periods.length === 0) {
           wasRegisteredOnReferenceDate = null;
         } else {
           wasRegisteredOnReferenceDate = periods.some((period) => {
-            const isAfterOrOnReg = referenceDate >= period.registrationDate;
-            const isBeforeCancel = period.cancelDate === null || referenceDate < period.cancelDate;
-            const isBeforeExpire = period.expireDate === null || referenceDate < period.expireDate;
+            const isAfterOrOnReg = referenceDate >= period.registration_date;
+            const isBeforeCancel =
+              period.cancellation_date === null || referenceDate < period.cancellation_date;
+            const isBeforeExpire =
+              period.expiration_date === null || referenceDate < period.expiration_date;
             return isAfterOrOnReg && isBeforeCancel && isBeforeExpire;
           });
         }
@@ -259,6 +286,7 @@ export class DbInvoiceDataProvider implements InvoiceDataProvider {
         registration_number: latestRow.registrationNumber,
         status,
         business_type: businessType,
+        country,
         registration_date:
           latestRow.registrationDate && latestRow.registrationDate.trim() !== ''
             ? latestRow.registrationDate.trim()
@@ -271,6 +299,7 @@ export class DbInvoiceDataProvider implements InvoiceDataProvider {
           latestRow.expireDate && latestRow.expireDate.trim() !== ''
             ? latestRow.expireDate.trim()
             : null,
+        periods,
         corporate_name: corporateName,
         location,
         was_registered_on_reference_date: wasRegisteredOnReferenceDate,

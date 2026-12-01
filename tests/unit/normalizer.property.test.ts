@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
-import { normalizeCompanyName } from '../../src/domain/normalizer.js';
+import { decodeZenginKana, normalizeCompanyName } from '../../src/domain/normalizer.js';
 
 const safeJapaneseCompanyLike = fc
   .array(
@@ -26,6 +26,21 @@ const safeJapaneseCompanyLike = fc
       '(同)',
       '(医)',
       '医療法人社団',
+      'ｶ)',
+      '(ｶ)',
+      'ﾕ)',
+      'ﾄﾞ)',
+      '(ﾄﾞ',
+      'ｺﾞ)',
+      'ｼ)',
+      'ﾒ)',
+      'ｿ)',
+      'ｲ)',
+      'ｼﾔ)',
+      'ｻﾞ)',
+      'ｶﾞｸ)',
+      'ﾌｸ)',
+      'ﾄｸ)',
       '-',
       '・',
       '\uFE00',
@@ -103,6 +118,39 @@ describe('normalizer property tests', () => {
         }
       }),
       { numRuns: 1000 },
+    );
+  });
+
+  it('decodeZenginKana never matches mid-string parens tokens as corporate kinds', () => {
+    const katakanaCore = fc
+      .array(fc.constantFrom('ア', 'イ', 'ウ', 'エ', 'オ', 'ス', 'グ', 'ク', 'ル'), {
+        minLength: 1,
+        maxLength: 5,
+      })
+      .map((chars) => chars.join(''));
+    const zenginToken = fc.constantFrom(
+      '(ｶ)',
+      '(ﾕ)',
+      '(ﾄﾞ)',
+      '(ｺﾞ)',
+      '(ｼ)',
+      '(ﾒ)',
+      '(ｿ)',
+      '(ｲ)',
+      '(ｼﾔ)',
+      '(ｻﾞ)',
+      '(ｶﾞｸ)',
+      '(ﾌｸ)',
+      '(ﾄｸ)',
+    );
+
+    fc.assert(
+      fc.property(katakanaCore, zenginToken, katakanaCore, (prefix, midToken, suffix) => {
+        const decoded = decodeZenginKana(`${prefix}${midToken}${suffix}`);
+        expect(decoded.canonicalKind).toBeNull();
+        expect(decoded.position).toBe('none');
+      }),
+      { numRuns: 500 },
     );
   });
 });

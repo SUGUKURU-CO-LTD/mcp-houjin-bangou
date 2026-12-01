@@ -452,6 +452,98 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
     expect(notFoundVm?.status_badge.label).toBe('該当なし（未登録または公表対象外）');
     expect(notFoundVm?.not_found_notice).toBe(INVOICE_NOT_FOUND_NOTICE);
     expect(notFoundVm?.reference_date_verdict?.valid).toBe(false);
+    expect(notFoundVm?.country).toBeNull();
+    expect(notFoundVm?.country_label).toBeNull();
+    expect(notFoundVm?.periods).toEqual([]);
+  });
+
+  it('enforces Phase 1 corporate fields, master copy TSV additions, multi-period sorting, and strict R5 country allowlist', () => {
+    const corpVm = buildCorporateCardViewModel({
+      corporation: {
+        corporate_number: '9340001026142',
+        name: 'スグクル株式会社',
+        name_kana: 'スグクル',
+        en_name: 'SUGUKURU CO., LTD.',
+        en_address: '1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima',
+        legal_type: '株式会社',
+        location: '鹿児島県霧島市国分中央１丁目２−３２',
+        post_code: '8994332',
+        assignment_date: '2018-04-02',
+        update_date: '2026-07-15',
+        change_date: '2026-07-01',
+        process_code: '12',
+        process_label: '国内所在地の変更',
+        status: 'active',
+        close_date: null,
+        close_cause: null,
+        successor_corporate_number: null,
+      },
+      data_as_of: '2026-10-31',
+      attribution: '出典',
+    });
+    expect(corpVm?.en_name).toBe('SUGUKURU CO., LTD.');
+    expect(corpVm?.en_address).toBe('1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima');
+    expect(corpVm?.assignment_date).toBe('2018-04-02');
+    expect(corpVm?.change_date).toBe('2026-07-01');
+    expect(corpVm?.process_code).toBe('12');
+    expect(corpVm?.process_label).toBe('国内所在地の変更');
+    if (corpVm) {
+      const tsv = buildCorporateMasterCopyText(corpVm);
+      expect(tsv).toContain('英語商号\tSUGUKURU CO., LTD.');
+      expect(tsv).toContain('英語所在地\t1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima');
+      expect(tsv).toContain('指定年月日\t2018-04-02');
+      expect(tsv.indexOf('データ時点\t')).toBeLessThan(tsv.indexOf('英語商号\t'));
+    }
+
+    // Strict R5 allowlist: corporation & other allow country, individual/unknown/not_found ALWAYS null
+    const foreignCorp = buildInvoiceCardViewModel({
+      registration_number: 'T9340001026142',
+      status: 'registered',
+      business_type: 'corporation',
+      country: 'specified_foreign',
+      periods: [
+        {
+          registration_date: '2025-01-01',
+          cancellation_date: null,
+          expiration_date: null,
+        },
+        {
+          registration_date: '2023-10-01',
+          cancellation_date: '2024-06-30',
+          expiration_date: null,
+        },
+      ],
+    });
+    expect(foreignCorp?.country).toBe('specified_foreign');
+    expect(foreignCorp?.country_label).toBe('特定国外事業者');
+    expect(foreignCorp?.periods).toEqual([
+      { registration_date: '2023-10-01', cancellation_date: '2024-06-30', expiration_date: null },
+      { registration_date: '2025-01-01', cancellation_date: null, expiration_date: null },
+    ]);
+
+    const otherEntity = buildInvoiceCardViewModel({
+      registration_number: 'T8000000000001',
+      status: 'registered',
+      business_type: 'other',
+      country: 'other_foreign',
+    });
+    expect(otherEntity?.country).toBe('other_foreign');
+    expect(otherEntity?.country_label).toBe('特定国外事業者以外の国外事業者');
+
+    for (const blocked of [
+      { business_type: 'individual' as const, status: 'registered' as const },
+      { business_type: 'unknown' as const, status: 'registered' as const },
+      { business_type: 'corporation' as const, status: 'not_found' as const },
+    ]) {
+      const vm = buildInvoiceCardViewModel({
+        registration_number: 'T1000000000001',
+        status: blocked.status,
+        business_type: blocked.business_type,
+        country: 'specified_foreign',
+      });
+      expect(vm?.country).toBeNull();
+      expect(vm?.country_label).toBeNull();
+    }
   });
 
   it('extracts tool error view model from both _meta.error and structuredContent.error + content fallback', () => {
@@ -531,6 +623,11 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
     expect(cardVm?.corporate_number).toBe('5111101000006');
     expect(cardVm?.legal_type).toBe('株式会社');
     expect(cardVm?.address_may_be_outdated).toBe(true);
+    expect(cardVm?.en_name).toBe('Kensaku Taisho Jogai Co., Ltd.');
+    expect(cardVm?.en_address).toBe('Kanda Ogawamachi, Chiyoda-ku, Tokyo');
+    expect(cardVm?.assignment_date).toBe('2015-10-05');
+    expect(cardVm?.change_date).toBe('2019-04-01');
+    expect(cardVm?.process_label).toBe('国内所在地の変更');
 
     const searchFixture = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, 'docs/assets/ui-fixtures/search-results.json'), 'utf-8'),
@@ -539,6 +636,8 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
     expect(searchVm.total_count).toBe(2);
     expect(searchVm.results).toHaveLength(2);
     expect(searchVm.results[0]?.lookup_args).toEqual({ corporate_number: '5111101000006' });
+    expect(searchVm.results[0]?.en_name).toBe('Kensaku Taisho Jogai Co., Ltd.');
+    expect(searchVm.results[1]?.en_name).toBeNull();
   });
 
   it('ensures src/ui uses safe DOM creation only and uses VERSION from src/version.ts', () => {
@@ -581,6 +680,9 @@ describe('MCP Apps UI View-Model & Resource Resolution', () => {
     expect(stylesCss).toContain(":root[data-theme='light']");
     expect(stylesCss).toContain('color-scheme: light;');
     expect(stylesCss).toContain('color-scheme: dark;');
+    expect(stylesCss).toContain('[hidden]');
+    expect(stylesCss).toContain('prefers-reduced-motion: reduce');
+    expect(stylesCss).toContain('::view-transition-group(*)');
   });
 
   it('computes exact SHA-256 CSP hashes and keeps <meta charset> first in <head>', () => {

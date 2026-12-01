@@ -76,6 +76,8 @@ describe('MCP Prompts integration (§2)', () => {
       expect(text).toContain('スグクル株式会社');
       expect(text).toContain('所在地の手がかり: 鹿児島県霧島市');
       expect(text).toContain('search_query_optimized');
+      expect(text).toContain('en_name');
+      expect(text).toContain('assignment_date');
       expect(text).toContain(NTA_CORPORATE_WEB_API_ATTRIBUTION);
       expect(text).not.toContain('名刺');
       expect(text).not.toContain('登記');
@@ -237,6 +239,9 @@ describe('MCP Prompts integration (§2)', () => {
       expect(text).toContain('請求書記載の発行元法人名: （株）スグクル');
       expect(text).toContain('lookup_invoice_issuer');
       expect(text).toContain('lookup_corporate_by_number');
+      expect(text).toContain('country');
+      expect(text).toContain('periods');
+      expect(text).toContain('assignment_date');
       expect(text).toContain(NTA_INVOICE_HOST_ATTRIBUTION);
       expect(text).toContain(NTA_CORPORATE_HOST_ATTRIBUTION);
       expect(text).toContain(INVOICE_TAX_DISCLAIMER);

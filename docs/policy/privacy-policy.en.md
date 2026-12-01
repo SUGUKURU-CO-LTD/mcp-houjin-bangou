@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated**: 2026-10-19
+**Last updated**: 2026-12-02
 
 > **This English version is a reference translation.** The official version is the Japanese text published at https://sugu-kuru.co.jp/mcp/houjin/privacy (the same text is in [privacy-policy.md](privacy-policy.md)). If there is any discrepancy between the Japanese and English versions, the Japanese version prevails.
 
@@ -69,10 +69,10 @@ The infrastructure on which the hosted edition runs (Google Cloud Armor, Google 
 The hosted edition's database holds the following two types of data published by the NTA:
 
 1. **Corporate number data** (source: full data from the NTA Corporate Number Publication Site)
-   - Corporate number, trade name or name, furigana (reading), location of the head office or principal office, corporate type, process code, update date, change date, reason and date of closure of the registration record, and successor corporate number
+   - Corporate number, trade name or name, furigana (reading), location of the head office or principal office, English name and address (where published), corporate type, process code, corporate number assignment date, update date, change date, reason and date of closure of the registration record, and successor corporate number
 2. **Qualified invoice issuer data** (source: full data from the NTA Qualified Invoice Issuer Publication Site)
    - Registration number (`T` + 13 digits), type of person (individual / corporation, including associations without legal personality), registration date, update date, cancellation date and expiration date
-   - Only where the type of person is a corporation (including associations without legal personality): name, furigana (reading), location of the head office or principal office, and location of the office in Japan used for transfers of assets in Japan
+   - Only where the type of person is a corporation (including associations without legal personality): name, furigana (reading), location of the head office or principal office, location of the office in Japan used for transfers of assets in Japan, and classification as domestic, specified foreign, or other foreign business
 
 ### Handling of sole proprietors' registration numbers
 
@@ -80,7 +80,7 @@ The qualified invoice issuer data includes the registration numbers of sole prop
 
 - **What we keep and what we do not keep**:
   - For sole proprietors (type of person: individual), we load only the registration number (`T` + 13 digits), type of person, registration date, update date, cancellation date and expiration date into the database.
-  - **We do not load, keep or output sole proprietors' names, common names, trade names (yago), or the addresses stated in their requests for publication.**
+  - **We do not load, keep or output sole proprietors' names, common names, trade names (yago), the addresses stated in their requests for publication, or domestic/foreign business classification.**
 - **Restrictions on lookups**:
   - The `lookup_invoice_issuer` tool performs only an exact-match lookup of one registration number (`T` + 13 digits) specified by the user. We do not provide listing, prefix search, range search or bulk output of sole proprietors' registration numbers.
 - **Separation of database privileges**:

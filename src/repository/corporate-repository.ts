@@ -15,6 +15,7 @@ import {
   and,
   or,
   isNull,
+  isNotNull,
   ne,
   like,
   ilike,
@@ -23,6 +24,7 @@ import {
   desc,
   asc,
   sql,
+  type SQL,
 } from 'drizzle-orm';
 import type { DbClient } from '../db/client.js';
 import { datasetVersions, corporateNumbers } from '../db/schema.js';
@@ -30,8 +32,10 @@ import { Result } from '../lib/result.js';
 import { formatErrorWithCause } from '../lib/errors.js';
 import { kindLabel } from '../domain/kind-codes.js';
 import { closeCauseLabel } from '../domain/close-cause-codes.js';
+import { processLabel } from '../domain/process-codes.js';
 import {
   applyOldToNew,
+  decodeZenginKana,
   extractCorporateKindDetails,
   hiraganaToKatakana,
   sanitizeCompanyNameInput,
@@ -368,9 +372,173 @@ export function buildPriorityExactNames(
   return Array.from(exactNames).slice(0, 36);
 }
 
+export function buildEnglishAddress(
+  enAddressOutside: string | null | undefined,
+  enCityName: string | null | undefined,
+  enPrefectureName: string | null | undefined,
+): string | null {
+  const outside = enAddressOutside?.trim() ?? '';
+  if (outside !== '') {
+    return outside;
+  }
+  const joined = [enCityName, enPrefectureName]
+    .map((s) => (typeof s === 'string' ? s.trim() : ''))
+    .filter((s) => s !== '')
+    .join(', ');
+  return joined !== '' ? joined : null;
+}
+
+const EN_SEARCH_SUFFIX_REGEX =
+  /(?:^|\s*,?\s*)\b(?:Kabushiki\s+Kaisha|Godo\s+Kaisha|Co\.?\s*,?\s*Ltd\.?|K\.?\s*K\.?|G\.?\s*K\.?|Incorporated|Inc\.?|Corporation|Corp\.?|Limited|Ltd\.?|LLC)\b\.?/gi;
+
+/**
+ * 英語商号逆引き検索向けに、半角 ASCII 正規化および英語法人格サフィックスを除去した検索候補を生成する（最大4件）。
+ * pg_trgm GIN 索引を確実に利用するため、3コードポイント未満の候補は除外する。
+ */
+export function buildEnglishSearchVariants(trimmedName: string): string[] {
+  const half = toHalfWidthAscii(trimmedName)
+    .replace(/\u3000/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+  if (!/[A-Za-z]/.test(half)) {
+    return [];
+  }
+
+  const variants = new Set<string>();
+  const addVariant = (candidate: string): void => {
+    if (variants.size >= 4) return;
+    const clean = candidate.replace(/^[\s,]+|[\s,]+$/g, '').trim();
+    if (clean.length === 0 || codePointLength(clean) < 3) return;
+    variants.add(clean);
+  };
+
+  addVariant(half);
+
+  const suffixRegex = new RegExp(EN_SEARCH_SUFFIX_REGEX.source, EN_SEARCH_SUFFIX_REGEX.flags);
+  if (suffixRegex.test(half)) {
+    const stripped = half
+      .replace(new RegExp(EN_SEARCH_SUFFIX_REGEX.source, EN_SEARCH_SUFFIX_REGEX.flags), ' ')
+      .replace(/\s+,/g, ',')
+      .replace(/ {2,}/g, ' ')
+      .replace(/^[\s,]+|[\s,]+$/g, '')
+      .trim();
+    addVariant(stripped);
+  }
+
+  if (half.includes(',')) {
+    addVariant(half.replace(/,/g, '').replace(/ {2,}/g, ' ').trim());
+  }
+
+  return Array.from(variants);
+}
+
+export interface FuriganaSearchVariants {
+  isZenginOrKanaQuery: boolean;
+  priorityFurigana: string[];
+  stage2Furigana: string[];
+  coreKanaTokens: string[];
+}
+
+/**
+ * 全銀協カナ略語（ｶ), ﾕ), ﾄﾞ) 等）・半角カナ・ひらがな入力に対して、
+ * B-tree (`idx_corporate_numbers_furigana`) 用の完全一致候補と
+ * `text_pattern_ops` / `gin_trgm_ops` 用の Stage 2 フリガナ検索候補を生成する。
+ *
+ * 注意: `furigana` 列の横断検索はホスト版 DB モード専用（国税庁 Web-API `/4/name` はフリガナ単独索引非対応）。
+ */
+export function buildFuriganaSearchVariants(
+  trimmedName: string,
+  isShortQuery = codePointLength(trimmedName) <= 2,
+): FuriganaSearchVariants {
+  const zengin = decodeZenginKana(trimmedName);
+  if (!zengin.isZenginOrKanaQuery || zengin.coreKana.length === 0) {
+    return {
+      isZenginOrKanaQuery: false,
+      priorityFurigana: [],
+      stage2Furigana: [],
+      coreKanaTokens: [],
+    };
+  }
+
+  const prioritySet = new Set<string>();
+  const stage2Set = new Set<string>();
+  const coreTokens = new Set<string>(zengin.coreKanaVariants);
+
+  const addPriority = (val: string): void => {
+    if (prioritySet.size >= 24 || val.length === 0) return;
+    prioritySet.add(val);
+  };
+  const addStage2 = (val: string): void => {
+    if (stage2Set.size >= 8 || val.length === 0) return;
+    stage2Set.add(val);
+  };
+
+  for (const ck of zengin.coreKanaVariants) {
+    addPriority(ck);
+    addStage2(ck);
+  }
+
+  // 小書きカナ ⇔ 大書きカナ 双方向展開（ｷﾔﾉﾝ ⇔ キャノン 等）
+  for (const base of zengin.coreKanaVariants.slice(0, 2)) {
+    for (const [smallDigraph, largeDigraph] of SMALL_LARGE_KANA_PAIRS) {
+      if (base.includes(smallDigraph)) {
+        const expanded = base.split(smallDigraph).join(largeDigraph);
+        coreTokens.add(expanded);
+        addPriority(expanded);
+        addStage2(expanded);
+      }
+      if (base.includes(largeDigraph)) {
+        const expanded = base.split(largeDigraph).join(smallDigraph);
+        coreTokens.add(expanded);
+        addPriority(expanded);
+        addStage2(expanded);
+      }
+    }
+  }
+
+  if (zengin.kanaKind !== null) {
+    const kanaKind = zengin.kanaKind;
+    for (const ck of zengin.coreKanaVariants.slice(0, 2)) {
+      if (!isShortQuery || zengin.position === 'mae_kabu') {
+        const prefixForm = `${kanaKind}${ck}`;
+        addPriority(prefixForm);
+        if (!isShortQuery && codePointLength(ck) < 3) {
+          addStage2(prefixForm);
+        }
+      }
+      if (zengin.invertible || zengin.position === 'ato_kabu') {
+        const suffixForm = `${ck}${kanaKind}`;
+        addPriority(suffixForm);
+        if (!isShortQuery && codePointLength(ck) < 3) {
+          addStage2(suffixForm);
+        }
+      }
+    }
+  } else {
+    for (const ck of zengin.coreKanaVariants.slice(0, 3)) {
+      addPriority(`${ck}カブシキガイシャ`);
+      addPriority(`${ck}ゴウドウガイシャ`);
+      addPriority(`${ck}ユウゲンガイシャ`);
+      if (!isShortQuery) {
+        addPriority(`カブシキガイシャ${ck}`);
+        addPriority(`ゴウドウガイシャ${ck}`);
+        addPriority(`ユウゲンガイシャ${ck}`);
+      }
+    }
+  }
+
+  return {
+    isZenginOrKanaQuery: true,
+    priorityFurigana: Array.from(prioritySet),
+    stage2Furigana: Array.from(stage2Set),
+    coreKanaTokens: Array.from(coreTokens),
+  };
+}
+
 interface RankableCorporateRow {
   corporateNumber: string;
   name: string;
+  furigana?: string | null;
   kind: string;
   closeDate?: string | null;
   closeCause?: string | null;
@@ -379,7 +547,9 @@ interface RankableCorporateRow {
 function comparePriorityCorporations(
   a: RankableCorporateRow,
   b: RankableCorporateRow,
-  variants: ReadonlySet<string>,
+  exactNames: ReadonlySet<string>,
+  exactFurigana: ReadonlySet<string> = new Set(),
+  coreKanaTokens: ReadonlySet<string> = new Set(),
 ): number {
   const aClosed = Boolean(a.closeDate || a.closeCause) ? 1 : 0;
   const bClosed = Boolean(b.closeDate || b.closeCause) ? 1 : 0;
@@ -387,16 +557,41 @@ function comparePriorityCorporations(
     return aClosed - bClosed;
   }
 
-  const rankKind = (row: RankableCorporateRow): number => {
-    if (variants.has(row.name)) return 0;
-    if (row.kind === '301') return 1; // 株式会社
-    if (row.kind === '305') return 2; // 合同会社
-    return 3;
+  const coreList = Array.from(coreKanaTokens);
+  const rankTier = (row: RankableCorporateRow): number => {
+    const furiganaVal = row.furigana;
+    if (
+      exactNames.has(row.name) ||
+      (furiganaVal !== null && furiganaVal !== undefined && exactFurigana.has(furiganaVal))
+    ) {
+      return 0;
+    }
+    if (
+      coreList.length > 0 &&
+      (coreList.some((c) => row.name.includes(c)) ||
+        (furiganaVal !== null &&
+          furiganaVal !== undefined &&
+          coreList.some((c) => furiganaVal.includes(c))))
+    ) {
+      return 1;
+    }
+    return 2;
   };
-  const aRank = rankKind(a);
-  const bRank = rankKind(b);
-  if (aRank !== bRank) {
-    return aRank - bRank;
+  const aTier = rankTier(a);
+  const bTier = rankTier(b);
+  if (aTier !== bTier) {
+    return aTier - bTier;
+  }
+
+  const kindTieBreak = (kind: string): number => {
+    if (kind === '301') return 0; // 株式会社
+    if (kind === '305') return 1; // 合同会社
+    return 2;
+  };
+  const aKind = kindTieBreak(a.kind);
+  const bKind = kindTieBreak(b.kind);
+  if (aKind !== bKind) {
+    return aKind - bKind;
   }
 
   return a.corporateNumber.localeCompare(b.corporateNumber);
@@ -431,14 +626,26 @@ function writeCorporateRepositoryErrorLog(operation: string, err: unknown): void
   );
 }
 
+function nonEmptyOrNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed !== '' ? trimmed : null;
+}
+
 export interface CorporationInfo {
   corporate_number: string;
   name: string;
   name_kana: string | null;
+  en_name: string | null;
+  en_address: string | null;
   legal_type: string;
   location: string;
   post_code: string | null;
+  assignment_date: string | null;
   update_date: string;
+  change_date: string | null;
+  process_code: string | null;
+  process_label: string | null;
   status: 'active' | 'closed';
   close_date: string | null;
   close_cause: string | null;
@@ -458,6 +665,7 @@ export interface LookupCorporateResult {
 export interface SearchCorporationItem {
   corporate_number: string;
   name: string;
+  en_name?: string | null;
   legal_type: string;
   location: string;
   update_date: string;
@@ -559,21 +767,34 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
       ].filter(Boolean);
       const location = locationParts.join('') || '所在地不明';
 
-      const successorVal =
-        row.successorCorporateNumber && row.successorCorporateNumber.trim() !== ''
-          ? row.successorCorporateNumber.trim()
-          : null;
+      const successorVal = nonEmptyOrNull(row.successorCorporateNumber);
+      const enName = nonEmptyOrNull(row.enName);
+      const enAddress = buildEnglishAddress(
+        row.enAddressOutside,
+        row.enCityName,
+        row.enPrefectureName,
+      );
+      const assignmentDate = nonEmptyOrNull(row.assignmentDate);
+      const changeDate = nonEmptyOrNull(row.changeDate);
+      const processCode = nonEmptyOrNull(row.process);
+      const processLabelJa = processCode ? processLabel(processCode, 'ja') : null;
 
       const info = {
         corporate_number: row.corporateNumber,
         name: row.name,
-        name_kana: row.furigana ?? null,
+        name_kana: nonEmptyOrNull(row.furigana),
+        en_name: enName,
+        en_address: enAddress,
         legal_type: kindLabel(row.kind),
         location,
-        post_code: row.postCode ?? null,
+        post_code: nonEmptyOrNull(row.postCode),
+        assignment_date: assignmentDate,
         update_date: row.updateDate,
+        change_date: changeDate,
+        process_code: processCode,
+        process_label: processLabelJa,
         status: (isClosed ? 'closed' : 'active') as 'active' | 'closed',
-        close_date: row.closeDate ?? null,
+        close_date: nonEmptyOrNull(row.closeDate),
         close_cause: row.closeCause ? closeCauseLabel(row.closeCause) : null,
         ...(successorVal !== null ? { successor_corporate_number: successorVal } : {}),
         address_may_be_outdated: row.hihyoji === '1',
@@ -651,6 +872,7 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
       // 1〜2文字（サロゲートペアを考慮したコードポイント数）の語は前方一致 (LIKE 'prefix%') で
       // text_pattern_ops 索引を活用し、3文字以上の語は pg_trgm の部分一致 (ILIKE '%query%') を使用する。
       // 法人格略称・前後株・空白・英数全半角・ひらがな→カタカナ・小書きカナ・旧字体のバリエーションを最大8件で展開する。
+      // さらに、英語商号 (en_name) 逆引きおよび全銀協カナ・フリガナ (furigana) 横断検索（ホスト版 DB 専用）を統合する。
       const isShortQuery = codePointLength(trimmedName) <= 2;
       const variants = buildSearchNameVariants(trimmedName, isShortQuery);
       const variantConditions = variants.map((v) => {
@@ -662,10 +884,46 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
       const firstVariantCondition =
         variantConditions[0] ??
         ilike(corporateNumbers.name, `%${escapeLikeWildcards(trimmedName)}%`);
+
+      // Stage 2 OR 条件は必ず corporateNumbers.name 句を先頭に配置し、次に en_name / furigana を追加する
+      const stage2OrClauses: SQL[] = [...variantConditions];
+
+      const enVariants = isShortQuery ? [] : buildEnglishSearchVariants(trimmedName);
+      if (enVariants.length > 0) {
+        const enClauses = enVariants.map((v) =>
+          ilike(corporateNumbers.enName, `%${escapeLikeWildcards(v)}%`),
+        );
+        const enGroup = enClauses.length === 1 ? enClauses[0] : or(...enClauses);
+        const enCondition = enGroup ? and(isNotNull(corporateNumbers.enName), enGroup) : undefined;
+        if (enCondition) {
+          stage2OrClauses.push(enCondition);
+        }
+      }
+
+      const furiganaPlan = buildFuriganaSearchVariants(trimmedName, isShortQuery);
+      if (furiganaPlan.stage2Furigana.length > 0) {
+        const furiganaClauses = furiganaPlan.stage2Furigana.map((fv) => {
+          const escaped = escapeLikeWildcards(fv);
+          // 1〜2文字クエリまたは2文字コア（例: ｶ)ｱｲ の 'アイ'）は text_pattern_ops 前方一致のみ許可し、
+          // 3コードポイント未満の無索引 %..% 部分一致を絶対に発行しない。
+          return isShortQuery || codePointLength(fv) < 3
+            ? like(corporateNumbers.furigana, `${escaped}%`)
+            : ilike(corporateNumbers.furigana, `%${escaped}%`);
+        });
+        const furiganaGroup =
+          furiganaClauses.length === 1 ? furiganaClauses[0] : or(...furiganaClauses);
+        const furiganaCondition = furiganaGroup
+          ? and(isNotNull(corporateNumbers.furigana), furiganaGroup)
+          : undefined;
+        if (furiganaCondition) {
+          stage2OrClauses.push(furiganaCondition);
+        }
+      }
+
       const nameCondition =
-        variantConditions.length === 1
-          ? firstVariantCondition
-          : (or(...variantConditions) ?? firstVariantCondition);
+        stage2OrClauses.length === 1
+          ? (stage2OrClauses[0] ?? firstVariantCondition)
+          : (or(...stage2OrClauses) ?? firstVariantCondition);
 
       // 処理区分 '99'（削除）を除外（process が NULL の行は保持する）
       const notDeletedCondition = or(
@@ -677,15 +935,32 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
       const limit = Math.min(Math.max(requestedLimit ?? 10, 1), 20);
       const fetchLimit = limit + 1;
 
-      // Stage 1: B-tree 索引 `idx_corporate_numbers_name` による完全一致・代表法人格候補の先行取得
+      // Stage 1: B-tree 索引 `idx_corporate_numbers_name` / `idx_corporate_numbers_furigana` による完全一致・代表法人格候補の先行取得
       // （SQL 側でも存続法人・株式会社/合同会社を優先ソートしたうえで LIMIT 100 し、100件超の同名法人でも存続法人が埋もれないようにする）
       const priorityNames = buildPriorityExactNames(trimmedName, variants, isShortQuery);
+      const priorityFurigana = furiganaPlan.priorityFurigana;
       let stage1Rows: Array<typeof corporateNumbers.$inferSelect> = [];
-      if (priorityNames.length > 0) {
+      if (priorityNames.length > 0 || priorityFurigana.length > 0) {
+        const stage1MatchClauses: SQL[] = [];
+        if (priorityNames.length > 0) {
+          stage1MatchClauses.push(inArray(corporateNumbers.name, priorityNames));
+        }
+        if (priorityFurigana.length > 0) {
+          const fClause = and(
+            isNotNull(corporateNumbers.furigana),
+            inArray(corporateNumbers.furigana, priorityFurigana),
+          );
+          if (fClause) {
+            stage1MatchClauses.push(fClause);
+          }
+        }
+        const stage1MatchCondition =
+          stage1MatchClauses.length === 1 ? stage1MatchClauses[0] : or(...stage1MatchClauses);
+
         const stage1Conditions = [
           eq(corporateNumbers.datasetVersionId, activeVersion.id),
           ...(notDeletedCondition ? [notDeletedCondition] : []),
-          inArray(corporateNumbers.name, priorityNames),
+          ...(stage1MatchCondition ? [stage1MatchCondition] : []),
         ];
         if (prefecture) {
           stage1Conditions.push(eq(corporateNumbers.prefectureCode, prefecture));
@@ -703,10 +978,21 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
           .offset(0);
 
         const priorityNameSet = new Set(priorityNames);
+        const priorityFuriganaSet = new Set(priorityFurigana);
         const variantSet = new Set(variants);
+        const coreKanaSet = new Set(furiganaPlan.coreKanaTokens);
         stage1Rows = rawStage1
-          .filter((r) => r.process !== '99' && priorityNameSet.has(r.name))
-          .sort((a, b) => comparePriorityCorporations(a, b, variantSet));
+          .filter(
+            (r) =>
+              r.process !== '99' &&
+              (priorityNameSet.has(r.name) ||
+                (r.furigana !== null &&
+                  r.furigana !== undefined &&
+                  priorityFuriganaSet.has(r.furigana))),
+          )
+          .sort((a, b) =>
+            comparePriorityCorporations(a, b, variantSet, priorityFuriganaSet, coreKanaSet),
+          );
       }
 
       const stage1Count = stage1Rows.length;
@@ -737,7 +1023,7 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
         // 主キー順 Index Scan（573万件走査）を誤選択する場合があるため、法人格単独クエリ（priorityNames 空）以外は
         // 式ソート `(corporate_number || '')` を用いて GIN / pattern Bitmap Index Scan を強制する。
         const stage2OrderExpr =
-          priorityNames.length > 0
+          priorityNames.length > 0 || priorityFurigana.length > 0
             ? sql<string>`(${corporateNumbers.corporateNumber} || '')`
             : corporateNumbers.corporateNumber;
 
@@ -786,6 +1072,7 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
         return {
           corporate_number: row.corporateNumber,
           name: row.name,
+          en_name: nonEmptyOrNull(row.enName),
           legal_type: kindLabel(row.kind),
           location,
           update_date: row.updateDate,

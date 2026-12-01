@@ -14,6 +14,8 @@
         --status-closed-bg: light-dark(#fce8e6, #41110e);
         --status-warning-fg: light-dark(#8a4b00, #fbbc04);
         --status-warning-bg: light-dark(#fef7e0, #3b2a00);
+        --status-neutral-fg: light-dark(#3c4043, #dadce0);
+        --status-neutral-bg: light-dark(#f1f3f4, #2d2f31);
         font-family:
           -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'BIZ UDPGothic', 'Noto Sans JP',
           sans-serif;
@@ -51,11 +53,19 @@
         margin: 0 0 4px;
       }
       .kana,
+      .en-name,
+      .en-sub,
       .attribution,
       .disclaimer {
         color: color-mix(in oklab, CanvasText 72%, Canvas);
         font-size: 12px;
         margin: 4px 0;
+      }
+      .en-name {
+        font-style: italic;
+      }
+      .en-sub {
+        margin: 2px 0 0;
       }
       dl {
         display: grid;
@@ -109,6 +119,37 @@
         color: var(--status-closed-fg);
         background: var(--status-closed-bg);
       }
+      .status.neutral {
+        color: var(--status-neutral-fg);
+        background: var(--status-neutral-bg);
+      }
+      .period-details {
+        border: 1px solid color-mix(in oklab, CanvasText 18%, Canvas);
+        border-radius: 8px;
+        padding: 6px 10px;
+      }
+      .period-details summary {
+        cursor: pointer;
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      .period-timeline {
+        margin: 6px 0 4px;
+        padding-left: 20px;
+      }
+      .period-item.is-reference-match {
+        color: var(--status-active-fg);
+        font-weight: 600;
+      }
+      .period-match-badge {
+        border: 1px solid var(--status-active-fg);
+        border-radius: 999px;
+        background: var(--status-active-bg);
+        color: var(--status-active-fg);
+        font-size: 11px;
+        padding: 1px 7px;
+        margin-left: 6px;
+      }
       .warning {
         background: var(--status-warning-bg);
         border: 1px solid var(--status-warning-fg);
@@ -134,6 +175,7 @@
         <div>
           <h2>株式会社検索対象除外</h2>
           <p class="kana">カブシキガイシャケンサクタイショウジョガイ</p>
+          <p class="en-name">Kensaku Taisho Jogai Co., Ltd.</p>
         </div>
         <span class="status active"><span aria-hidden="true">●</span>登記中 (active)</span>
       </div>
@@ -150,12 +192,18 @@
             >※登記上の所在地の表記が、住居表示の実施等により現在の住所と異なる可能性があります。
           </p>
         </dd>
+        <dt>英語所在地</dt>
+        <dd>Kanda Ogawamachi, Chiyoda-ku, Tokyo</dd>
         <dt>郵便番号</dt>
         <dd class="tabular">100-0000</dd>
         <dt>状態</dt>
         <dd>登記中 (active)</dd>
+        <dt>指定年月日</dt>
+        <dd class="tabular">2015-10-05</dd>
         <dt>最終更新日</dt>
         <dd class="tabular">2019-04-03</dd>
+        <dt>直近異動</dt>
+        <dd class="tabular">2019-04-01 (国内所在地の変更)</dd>
         <dt>データ時点</dt>
         <dd class="tabular">2019-04-05</dd>
       </dl>
@@ -180,10 +228,27 @@
         <dd><code>T9340001026142</code></dd>
         <dt>事業者区分</dt>
         <dd>法人</dd>
+        <dt>国内外区分</dt>
+        <dd>
+          <span class="status neutral"><span aria-hidden="true">●</span>国内事業者</span>
+        </dd>
         <dt>所在地</dt>
         <dd>鹿児島県霧島市国分中央１丁目２−３２</dd>
-        <dt>登録年月日</dt>
-        <dd class="tabular">2023-10-01</dd>
+        <dt>登録期間履歴</dt>
+        <dd>
+          <details open class="period-details">
+            <summary>登録期間履歴（2件）</summary>
+            <ol class="period-timeline">
+              <li class="period-item">
+                <span class="tabular">2023-10-01 〜 2024-06-30（取消）</span>
+              </li>
+              <li class="period-item is-reference-match">
+                <span class="tabular">2025-01-01 〜 継続中</span>
+                <span class="period-match-badge">基準日該当</span>
+              </li>
+            </ol>
+          </details>
+        </dd>
         <dt>データ時点</dt>
         <dd class="tabular">2026-10-01</dd>
       </dl>
@@ -215,7 +280,10 @@
         <tbody>
           <tr>
             <td><code>5111101000006</code></td>
-            <td>株式会社検索対象除外</td>
+            <td>
+              株式会社検索対象除外
+              <div class="en-sub">Kensaku Taisho Jogai Co., Ltd.</div>
+            </td>
             <td>株式会社</td>
             <td>東京都千代田区神田小川町</td>
             <td class="tabular">2019-04-03</td>

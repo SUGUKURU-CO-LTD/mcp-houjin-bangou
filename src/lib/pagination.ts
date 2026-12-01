@@ -22,6 +22,8 @@ export interface NameSearchCursorPayload {
   data_as_of: string;
   queryKey?: string;
   divide?: number;
+  target?: '1' | '3';
+  zenginCore?: boolean;
 }
 
 /**
@@ -118,6 +120,12 @@ export function decodeNameSearchCursor(cursor: string | undefined): NameSearchCu
         return null;
       }
       if (candidate.queryKey !== undefined && typeof candidate.queryKey !== 'string') {
+        return null;
+      }
+      if (candidate.target !== undefined && candidate.target !== '1' && candidate.target !== '3') {
+        return null;
+      }
+      if (candidate.zenginCore !== undefined && typeof candidate.zenginCore !== 'boolean') {
         return null;
       }
       return candidate;

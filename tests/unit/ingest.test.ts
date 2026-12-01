@@ -138,6 +138,46 @@ describe('Ingest Parser (合成テストデータ使用)', () => {
     expect(parsed.row?.legalName).toBe('テスト協同組合');
   });
 
+  it('【R5準拠】国内外区分（country）は kind=2 のみ保持し、kind=1（個人）および区分不明では破棄する', () => {
+    const makeLine = (kind: string, country: string) =>
+      [
+        '1',
+        '"T2000000000001"',
+        '"01"',
+        '"0"',
+        `"${kind}"`,
+        `"${country}"`,
+        '"1"',
+        '"2023-10-01"',
+        '"2026-04-01"',
+        '""',
+        '""',
+        '"東京都港区1-1"',
+        '"13"',
+        '"103"',
+        '""',
+        '""',
+        '""',
+        '"テストカナ"',
+        '"テスト名称"',
+        '""',
+        '""',
+        '""',
+        '""',
+        '""',
+      ].join(',');
+
+    for (const countryCode of ['1', '2', '3']) {
+      const corpParsed = parseInvoiceCsvLine(makeLine('2', countryCode));
+      expect(corpParsed.ok).toBe(true);
+      expect(corpParsed.row?.country).toBe(countryCode);
+
+      const solePropParsed = parseInvoiceCsvLine(makeLine('1', countryCode));
+      expect(solePropParsed.ok).toBe(true);
+      expect(solePropParsed.row?.country).toBeUndefined();
+    }
+  });
+
   it('【制約遵守】個人（kind=1）のインボイス行から名称・所在地・カナ・屋号・通称が除外される', () => {
     // 出典: リソース定義書1.5版 第2編 12〜13ページ 注記、および国税庁お知らせ（https://www.invoice-kohyo.nta.go.jp/news/r04/r04news04.html）
     // 令和4年9月26日から個人のダウンロードファイルでは氏名・屋号・通称・所在地が空文字になっているが、
@@ -174,6 +214,7 @@ describe('Ingest Parser (合成テストデータ使用)', () => {
     expect(parsed.row?.sequenceNumber).toBe('3');
     expect(parsed.row?.registrationNumber).toBe('T9999999999999');
     expect(parsed.row?.kind).toBe('1');
+    expect(parsed.row?.country).toBeUndefined();
     expect(parsed.row?.registrationDate).toBe('2023-10-01');
     expect(parsed.row?.updateDate).toBe('2026-04-01');
     // 名称・所在地・カナは保持しない
@@ -225,6 +266,7 @@ describe('Ingest Parser (合成テストデータ使用)', () => {
     expect(parsed.ok).toBe(true);
     expect(parsed.row?.registrationNumber).toBe('T8888888888888');
     expect(parsed.row?.kind).toBe('9');
+    expect(parsed.row?.country).toBeUndefined();
     expect(parsed.row?.legalName).toBeUndefined();
     expect(parsed.row?.kana).toBeUndefined();
     expect(parsed.row?.headOfficeAddress).toBeUndefined();
@@ -265,7 +307,8 @@ describe('Ingest Parser (合成テストデータ使用)', () => {
     expect(parsed.ok).toBe(true);
     expect(parsed.row?.registrationNumber).toBe('T6000000000005');
     expect(parsed.row?.kind).toBe('');
-    // kind が '2' ではないため名称・所在地・カナは除外されること
+    // kind が '2' ではないため名称・所在地・カナ・国内外区分は除外されること
+    expect(parsed.row?.country).toBeUndefined();
     expect(parsed.row?.legalName).toBeUndefined();
     expect(parsed.row?.kana).toBeUndefined();
     expect(parsed.row?.headOfficeAddress).toBeUndefined();

@@ -14,7 +14,7 @@ import { registerCompletionHandler } from '../../src/completion/handler.js';
 import { createMcpLogger, type McpLogger } from '../../src/lib/mcp-logger.js';
 import { NtaApiError, RateLimitError } from '../../src/lib/errors.js';
 import type { NtaClient } from '../../src/api/nta-client.js';
-import { encodeNameSearchCursor } from '../../src/lib/pagination.js';
+import { encodeNameSearchCursor, decodeNameSearchCursor } from '../../src/lib/pagination.js';
 import { Result } from '../../src/lib/result.js';
 
 const sampleActiveCorporation = {
@@ -808,5 +808,292 @@ describe('Privacy-preserving access logging in tools', () => {
     expect(accessLog?.data?.count).toBe(1);
     expect(typeof accessLog?.data?.duration_ms).toBe('number');
     expect(JSON.stringify(accessLog?.data)).not.toContain(queryWord);
+  });
+});
+
+describe('Phase 1 MCP Tools Web-API integration (en_name/en_address, lifecycle, target=3 fallback, Zengin)', () => {
+  it('lookup_corporate_by_number returns en_name, en_address, assignment_date, change_date, process_code, process_label identically in web-api mode', async () => {
+    const richCorp = {
+      ...sampleActiveCorporation,
+      corporate_number: '9340001026142',
+      process: '11',
+      assignment_date: '2023-12-01',
+      change_date: '2026-07-15',
+      name: 'スグクル株式会社',
+      en_name: 'Sugukuru Co., Ltd.',
+      en_prefecture_name: 'Kagoshima',
+      en_city_name: '1-2-32 Kokubuchuo, Kirishima-shi',
+      en_address_outside: '',
+    };
+    const customClient: NtaClient = {
+      async lookupByNumber() {
+        return Result.ok({
+          header: { lastUpdateDate: '2026-10-12', count: 1, divideNumber: 1, divideSize: 1 },
+          corporations: [richCorp],
+        });
+      },
+      async searchByName() {
+        return Result.ok({
+          header: { lastUpdateDate: '2026-10-12', count: 0, divideNumber: 1, divideSize: 1 },
+          corporations: [],
+        });
+      },
+      async ping() {
+        return Result.ok(true);
+      },
+    };
+
+    const server = new McpServer({ name: 'test-phase1-server', version: '1.0.0' });
+    const logger = createMcpLogger(server.server, 'info');
+    registerAllTools(server, { ntaClient: customClient, logger });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '1.0.0' }, { capabilities: {} });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    await client.listTools();
+
+    const res = await client.callTool({
+      name: 'lookup_corporate_by_number',
+      arguments: { corporate_number: '9340001026142' },
+    });
+    expect(res.isError).toBeFalsy();
+    const sc = res.structuredContent as { corporation: Record<string, unknown> };
+    expect(sc.corporation.en_name).toBe('Sugukuru Co., Ltd.');
+    expect(sc.corporation.en_address).toBe('1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima');
+    expect(sc.corporation.assignment_date).toBe('2023-12-01');
+    expect(sc.corporation.change_date).toBe('2026-07-15');
+    expect(sc.corporation.process_code).toBe('11');
+    expect(sc.corporation.process_label).toBe('商号又は名称の変更');
+
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    expect(text).toContain('英語表記: Sugukuru Co., Ltd.');
+    expect(text).toContain('英語所在地: 1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima');
+    expect(text).toContain('指定年月日: 2023-12-01');
+    expect(text).toContain('直近変更: 2026-07-15 (商号又は名称の変更)');
+  });
+
+  it('search_corporate_by_name handles pure-Latin target=3 + cursor target preservation, HTTP 400 / 0-hit target=1 fallback, and Zengin decoding in web-api mode', async () => {
+    const calls: Array<{ name: string; target?: string }> = [];
+    const customClient: NtaClient = {
+      async lookupByNumber() {
+        return Result.err(new NtaApiError('Not found', 'http_404', 404));
+      },
+      async searchByName(params) {
+        calls.push({ name: params.name, target: params.target });
+        if (params.name === 'Apple Japan' && params.target === '3') {
+          return Result.ok({
+            header: { lastUpdateDate: '2026-10-12', count: 2, divideNumber: 1, divideSize: 1 },
+            corporations: [
+              {
+                ...sampleActiveCorporation,
+                corporate_number: '9340001026142',
+                name: 'Ａｐｐｌｅ　Ｊａｐａｎ合同会社',
+                en_name: 'Apple Japan, Inc.',
+              },
+              {
+                ...sampleActiveCorporation,
+                corporate_number: '5111101000006',
+                name: 'Ａｐｐｌｅ　Ｊａｐａｎサービス株式会社',
+                en_name: 'Apple Japan Services K.K.',
+              },
+            ],
+          });
+        }
+        if (params.name === 'BadSymbol!' && params.target === '3') {
+          return Result.err(new NtaApiError('Bad Request', 'http_400', 400));
+        }
+        if (params.name === 'EmptyEn' && params.target === '3') {
+          return Result.ok({
+            header: { lastUpdateDate: '2026-10-12', count: 1, divideNumber: 1, divideSize: 1 },
+            corporations: [sampleDeletedCorporation], // process === '99' only -> 0 active hits
+          });
+        }
+        return Result.ok({
+          header: { lastUpdateDate: '2026-10-12', count: 2, divideNumber: 1, divideSize: 1 },
+          corporations: [
+            {
+              ...sampleActiveCorporation,
+              name: `${params.name}株式会社`,
+              en_name: '',
+            },
+            {
+              ...sampleMergedCorporation,
+              name: `${params.name}第2株式会社`,
+              en_name: 'Second Corp.',
+            },
+          ],
+        });
+      },
+      async ping() {
+        return Result.ok(true);
+      },
+    };
+
+    const server = new McpServer({ name: 'test-phase1-search', version: '1.0.0' });
+    const logger = createMcpLogger(server.server, 'info');
+    registerAllTools(server, { ntaClient: customClient, logger });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '1.0.0' }, { capabilities: {} });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    await client.listTools();
+
+    // 1. Pure-Latin hit via target='3' & next_cursor encodes target='3' for page 2
+    calls.length = 0;
+    const latinPage1 = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: 'Ａｐｐｌｅ　Ｊａｐａｎ', limit: 1 },
+    });
+    expect(latinPage1.isError).toBeFalsy();
+    expect(calls).toEqual([{ name: 'Apple Japan', target: '3' }]);
+    const p1Sc = latinPage1.structuredContent as {
+      results: Array<{ en_name?: string | null }>;
+      next_cursor: string | null;
+    };
+    expect(p1Sc.results[0]?.en_name).toBe('Apple Japan, Inc.');
+    expect(p1Sc.next_cursor).not.toBeNull();
+    expect(decodeNameSearchCursor(p1Sc.next_cursor ?? '')?.target).toBe('3');
+
+    calls.length = 0;
+    const latinPage2 = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: 'Ａｐｐｌｅ　Ｊａｐａｎ', limit: 1, cursor: p1Sc.next_cursor ?? '' },
+    });
+    expect(latinPage2.isError).toBeFalsy();
+    expect(calls).toEqual([{ name: 'Apple Japan', target: '3' }]);
+
+    // 2. HTTP 400 from target='3' falls back to target='1' and encodes target='1' in next_cursor
+    calls.length = 0;
+    const badSymRes = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: 'BadSymbol!', limit: 1 },
+    });
+    expect(badSymRes.isError).toBeFalsy();
+    expect(calls).toEqual([
+      { name: 'BadSymbol!', target: '3' },
+      { name: 'BadSymbol!', target: '1' },
+    ]);
+    const badSymSc = badSymRes.structuredContent as {
+      results: Array<{ en_name?: string | null }>;
+      next_cursor: string | null;
+    };
+    expect(badSymSc.results[0]?.en_name).toBeNull();
+    expect(decodeNameSearchCursor(badSymSc.next_cursor ?? '')?.target).toBe('1');
+
+    // 3. 0 non-99 hits from target='3' falls back to target='1'
+    calls.length = 0;
+    const emptyEnRes = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: 'EmptyEn', limit: 1 },
+    });
+    expect(emptyEnRes.isError).toBeFalsy();
+    expect(calls).toEqual([
+      { name: 'EmptyEn', target: '3' },
+      { name: 'EmptyEn', target: '1' },
+    ]);
+
+    // 4. Zengin kana query decodes Zengin prefix/suffix before calling Web-API target='1'
+    calls.length = 0;
+    const zenginRes = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: 'ｶ)ｽｸﾞｸﾙ' },
+    });
+    expect(zenginRes.isError).toBeFalsy();
+    expect(calls).toEqual([{ name: '株式会社スグクル', target: '1' }]);
+
+    // 5. normalize_company_name decodes Zengin kana into canonical legal type + core
+    const normRes = await client.callTool({
+      name: 'normalize_company_name',
+      arguments: { raw_name: 'ｶ)ｽｸﾞｸﾙ' },
+    });
+    expect(normRes.isError).toBeFalsy();
+    expect(normRes.structuredContent).toEqual({
+      normalized_name: '株式会社スグクル',
+      legal_type: '株式会社',
+      search_query_optimized: 'スグクル',
+    });
+  });
+
+  it('search_corporate_by_name preserves zenginCore=true across cursor pages when mae_kabu Zengin fallback hits multiple pages (ｶ)ﾃｽﾄ)', async () => {
+    const calls: Array<{ name: string; target?: string }> = [];
+    const customClient: NtaClient = {
+      async lookupByNumber() {
+        return Result.err(new NtaApiError('Not found', 'http_404', 404));
+      },
+      async searchByName(params) {
+        calls.push({ name: params.name, target: params.target });
+        if (params.name === '株式会社テスト') {
+          return Result.ok({
+            header: { lastUpdateDate: '2026-10-12', count: 0, divideNumber: 1, divideSize: 1 },
+            corporations: [],
+          });
+        }
+        if (params.name === 'テスト') {
+          const corps = Array.from({ length: 15 }, (_, i) => ({
+            ...sampleActiveCorporation,
+            corporate_number: String(2000000000000 + i),
+            name: `テスト第${i + 1}株式会社`,
+          }));
+          return Result.ok({
+            header: { lastUpdateDate: '2026-10-12', count: 15, divideNumber: 1, divideSize: 1 },
+            corporations: corps,
+          });
+        }
+        return Result.ok({
+          header: { lastUpdateDate: '2026-10-12', count: 0, divideNumber: 1, divideSize: 1 },
+          corporations: [],
+        });
+      },
+      async ping() {
+        return Result.ok(true);
+      },
+    };
+
+    const server = new McpServer({ name: 'test-zengin-cursor', version: '1.0.0' });
+    const logger = createMcpLogger(server.server, 'info');
+    registerAllTools(server, { ntaClient: customClient, logger });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '1.0.0' }, { capabilities: {} });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    await client.listTools();
+
+    // Page 1: '株式会社テスト' returns 0 -> falls back to 'テスト' (15 rows), returns 10 + cursor with zenginCore: true
+    calls.length = 0;
+    const p1 = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: 'ｶ)ﾃｽﾄ', limit: 10 },
+    });
+    expect(p1.isError).toBeFalsy();
+    expect(calls).toEqual([
+      { name: '株式会社テスト', target: '1' },
+      { name: 'テスト', target: '1' },
+    ]);
+    const p1Sc = p1.structuredContent as {
+      results: Array<{ corporate_number: string }>;
+      total_count: number;
+      next_cursor: string | null;
+    };
+    expect(p1Sc.total_count).toBe(15);
+    expect(p1Sc.results).toHaveLength(10);
+    expect(p1Sc.next_cursor).not.toBeNull();
+    expect(decodeNameSearchCursor(p1Sc.next_cursor ?? '')?.zenginCore).toBe(true);
+
+    // Page 2: cursor carries zenginCore=true -> queries 'テスト' directly (not '株式会社テスト') and returns remaining 5 rows
+    calls.length = 0;
+    const p2 = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: 'ｶ)ﾃｽﾄ', limit: 10, cursor: p1Sc.next_cursor ?? '' },
+    });
+    expect(p2.isError).toBeFalsy();
+    expect(calls).toEqual([{ name: 'テスト', target: '1' }]);
+    const p2Sc = p2.structuredContent as {
+      results: Array<{ corporate_number: string }>;
+      next_cursor: string | null;
+    };
+    expect(p2Sc.results).toHaveLength(5);
+    expect(p2Sc.next_cursor).toBeNull();
+    const allNums = [...p1Sc.results, ...p2Sc.results].map((r) => r.corporate_number);
+    expect(new Set(allNums).size).toBe(15);
   });
 });

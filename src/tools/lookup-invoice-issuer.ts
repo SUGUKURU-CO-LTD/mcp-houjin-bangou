@@ -28,7 +28,10 @@ import {
   type ToolSuccessResponse,
   type ToolErrorResponse,
 } from '../lib/tool-response.js';
-import type { DbInvoiceDataProvider } from '../repository/invoice-repository.js';
+import type {
+  DbInvoiceDataProvider,
+  InvoiceCountryCategory,
+} from '../repository/invoice-repository.js';
 
 const InputSchema = z
   .object({
@@ -56,6 +59,20 @@ const InputSchema = z
 
 export type LookupInvoiceIssuerInput = z.infer<typeof InputSchema>;
 
+const COUNTRY_LABEL_MAP: Record<InvoiceCountryCategory, string> = {
+  domestic: '国内事業者',
+  specified_foreign: '特定国外事業者',
+  other_foreign: '特定国外事業者以外の国外事業者',
+};
+
+const RegistrationPeriodSchema = z
+  .object({
+    registration_date: z.string(),
+    cancellation_date: z.string().nullable(),
+    expiration_date: z.string().nullable(),
+  })
+  .strict();
+
 const OutputSchema = z
   .object({
     registration_number: z
@@ -71,6 +88,12 @@ const OutputSchema = z
       .describe(
         "Classification of issuer. 'unknown' is used when status is 'not_found' or unpublished.",
       ),
+    country: z
+      .enum(['domestic', 'specified_foreign', 'other_foreign'])
+      .nullable()
+      .describe(
+        "Published domestic/foreign business category ('domestic', 'specified_foreign', 'other_foreign') ONLY when business_type is 'corporation' or 'other' (kind='2'); ALWAYS null for sole proprietors (kind='1') or unknown/not_found.",
+      ),
     registration_date: z.string().nullable().describe('Date of initial registration (YYYY-MM-DD)'),
     cancellation_date: z
       .string()
@@ -80,6 +103,11 @@ const OutputSchema = z
       .string()
       .nullable()
       .describe('Date of expiration if applicable (YYYY-MM-DD)'),
+    periods: z
+      .array(RegistrationPeriodSchema)
+      .describe(
+        'Chronological list of published JCT registration periods (supports re-registration history); empty array when not_found.',
+      ),
     corporate_name: z
       .string()
       .nullable()
@@ -116,7 +144,7 @@ const OutputSchema = z
 
 export type LookupInvoiceIssuerOutput = z.infer<typeof OutputSchema>;
 
-const DESCRIPTION = `適格請求書発行事業者の登録番号（T+13桁）から、国税庁インボイス公表サイトにおける公表事実（登録状態、登録年月日、取消・失効年月日、法人・その他の団体の場合は公表された名称と所在地（その他の団体の所在地は公表データにある場合のみ））を確認します。任意の基準日を指定してその時点での有効性も照会可能です。個人の場合は氏名・屋号を返却せず、税務上の控除判断は行いません。利用者が示した登録番号を1件ずつ確かめるためのツールで、番号の範囲を順に照会して一覧を作る用途には使えません。 / Look up a Japan Qualified Invoice Issuer registration number (T + 13 digits) for published NTA status and optional reference-date validity, omitting sole-proprietor PII and providing public facts only (no tax advice).`;
+const DESCRIPTION = `適格請求書発行事業者の登録番号（T+13桁）から、国税庁インボイス公表サイトにおける公表事実（登録状態、登録年月日、取消・失効年月日、複数回の登録期間履歴、法人・その他の団体の場合は公表された名称・所在地・国内外区分（その他の団体の所在地は公表データにある場合のみ））を確認します。任意の基準日を指定してその時点での有効性も照会可能です。個人の場合は氏名・屋号・国内外区分を返却せず、税務上の控除判断は行いません。利用者が示した登録番号を1件ずつ確かめるためのツールで、番号の範囲を順に照会して一覧を作る用途には使えません。 / Look up a Japan Qualified Invoice Issuer registration number (T + 13 digits) for published NTA status, registration periods, corporate/association domestic-or-foreign classification, and optional reference-date validity, omitting sole-proprietor PII and providing public facts only (no tax advice).`;
 
 export interface LookupInvoiceIssuerDeps {
   invoiceDbProvider?: DbInvoiceDataProvider;
@@ -224,6 +252,13 @@ export function registerLookupInvoiceIssuerTool(
 
       const val = result.value;
 
+      // 防衛的ゲート: 国内外区分 (country) は法人・人格のない社団等 (kind='2') のみ返却し、個人・不明時は必ず null
+      const safeCountry: InvoiceCountryCategory | null =
+        val.business_type === 'corporation' || val.business_type === 'other'
+          ? (val.country ?? null)
+          : null;
+      const safePeriods = val.periods ?? [];
+
       // ログに入力された登録番号は含めない
       deps.logger.info('tool_access', {
         tool: 'lookup_invoice_issuer',
@@ -284,6 +319,27 @@ export function registerLookupInvoiceIssuerTool(
         );
       }
 
+      if (
+        (val.business_type === 'corporation' || val.business_type === 'other') &&
+        safeCountry !== null
+      ) {
+        summaryLines.push(`国内外区分: ${COUNTRY_LABEL_MAP[safeCountry]}`);
+      }
+
+      if (safePeriods.length > 1) {
+        const formattedPeriods = safePeriods
+          .map((p) => {
+            const endLabel = p.cancellation_date
+              ? `${p.cancellation_date}（取消）`
+              : p.expiration_date
+                ? `${p.expiration_date}（失効）`
+                : '継続中';
+            return `${p.registration_date}〜${endLabel}`;
+          })
+          .join(' / ');
+        summaryLines.push(`登録期間履歴: ${formattedPeriods}`);
+      }
+
       // 基準日判定結果およびデータ基準日以降のスナップショット境界注意書き
       if (reference_date !== undefined && val.was_registered_on_reference_date !== null) {
         if (val.was_registered_on_reference_date) {
@@ -312,9 +368,11 @@ export function registerLookupInvoiceIssuerTool(
         registration_number: val.registration_number,
         status: val.status,
         business_type: val.business_type,
+        country: safeCountry,
         registration_date: val.registration_date,
         cancellation_date: val.cancellation_date,
         expiration_date: val.expiration_date,
+        periods: safePeriods,
         corporate_name: val.corporate_name,
         location: val.location,
         was_registered_on_reference_date: val.was_registered_on_reference_date,

@@ -82,15 +82,16 @@ ${formattedList}
 
 【実行手順】
 1. リストの各企業名について順次実行:
-   a. normalize_company_name ツールで商号を正規化し、search_query_optimized を取得
-   b. search_corporate_by_name ツールに search_query_optimized を渡して法人番号を検索（都道府県が明らかな場合は2桁コード 01〜47 を prefecture に指定）
-   c. 該当する法人の公表情報を取得（必要に応じて lookup_corporate_by_number ツールで address_may_be_outdated や閉鎖時の successor_corporate_number を確認）
+   a. normalize_company_name ツールで商号を正規化し、search_query_optimized を取得（全銀協半角カナ略語「ｶ)」等にも対応）
+   b. search_corporate_by_name ツールに search_query_optimized（英語表記・全銀協カナ入力時は元の名称も活用）を渡して法人番号を検索（都道府県が明らかな場合は2桁コード 01〜47 を prefecture に指定）
+   c. 該当する法人の公表情報を取得（必要に応じて lookup_corporate_by_number ツールで en_name・assignment_date・change_date・process_label・address_may_be_outdated や閉鎖時の successor_corporate_number を確認）
 2. 以下の構成の一覧表（マークダウン形式）で出力:
    - 入力企業名
    - 法人番号 (13桁)
-   - 公表正式名称
+   - 公表正式名称 (英語表記 en_name がある場合は併記)
    - 本店所在地 (address_may_be_outdated が true の場合は注記)
    - 法人種別
+   - 指定年月日・直近変更日
    - 法人の状態 (active / closed、閉鎖時は承継先法人番号の有無)
    - 補完結果ステータス (特定完了 / 候補複数・要確認 / 該当なし)
    - データの時点 (ツールの出力に含まれる data_as_of)

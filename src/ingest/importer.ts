@@ -511,6 +511,10 @@ export class DatasetImporter {
         CREATE INDEX idx_corporate_numbers_name_trgm_new ON corporate_numbers_new USING gin (name gin_trgm_ops);
         CREATE INDEX idx_corporate_numbers_prefecture_new ON corporate_numbers_new (prefecture_code);
         CREATE INDEX idx_corporate_numbers_version_new ON corporate_numbers_new (dataset_version_id);
+        CREATE INDEX idx_corporate_numbers_en_name_trgm_new ON corporate_numbers_new USING gin (en_name gin_trgm_ops) WHERE en_name IS NOT NULL;
+        CREATE INDEX idx_corporate_numbers_furigana_new ON corporate_numbers_new USING btree (furigana) WHERE furigana IS NOT NULL;
+        CREATE INDEX idx_corporate_numbers_furigana_pattern_new ON corporate_numbers_new USING btree (furigana text_pattern_ops) WHERE furigana IS NOT NULL;
+        CREATE INDEX idx_corporate_numbers_furigana_trgm_new ON corporate_numbers_new USING gin (furigana gin_trgm_ops) WHERE furigana IS NOT NULL;
       `);
 
       // 5. 単一トランザクション内で表名・索引名・制約名をアトミックに入れ替え、版を active に昇格
@@ -902,6 +906,10 @@ export class DatasetImporter {
         ALTER INDEX idx_corporate_numbers_name_trgm RENAME TO idx_corporate_numbers_name_trgm_old;
         ALTER INDEX idx_corporate_numbers_prefecture RENAME TO idx_corporate_numbers_prefecture_old;
         ALTER INDEX idx_corporate_numbers_version RENAME TO idx_corporate_numbers_version_old;
+        ALTER INDEX idx_corporate_numbers_en_name_trgm RENAME TO idx_corporate_numbers_en_name_trgm_old;
+        ALTER INDEX idx_corporate_numbers_furigana RENAME TO idx_corporate_numbers_furigana_old;
+        ALTER INDEX idx_corporate_numbers_furigana_pattern RENAME TO idx_corporate_numbers_furigana_pattern_old;
+        ALTER INDEX idx_corporate_numbers_furigana_trgm RENAME TO idx_corporate_numbers_furigana_trgm_old;
       `);
 
       // 3. 新テーブルを正規名 corporate_numbers にリネーム
@@ -921,6 +929,10 @@ export class DatasetImporter {
         ALTER INDEX idx_corporate_numbers_name_trgm_new RENAME TO idx_corporate_numbers_name_trgm;
         ALTER INDEX idx_corporate_numbers_prefecture_new RENAME TO idx_corporate_numbers_prefecture;
         ALTER INDEX idx_corporate_numbers_version_new RENAME TO idx_corporate_numbers_version;
+        ALTER INDEX idx_corporate_numbers_en_name_trgm_new RENAME TO idx_corporate_numbers_en_name_trgm;
+        ALTER INDEX idx_corporate_numbers_furigana_new RENAME TO idx_corporate_numbers_furigana;
+        ALTER INDEX idx_corporate_numbers_furigana_pattern_new RENAME TO idx_corporate_numbers_furigana_pattern;
+        ALTER INDEX idx_corporate_numbers_furigana_trgm_new RENAME TO idx_corporate_numbers_furigana_trgm;
       `);
 
       // 5. 旧アクティブ版を superseded に更新

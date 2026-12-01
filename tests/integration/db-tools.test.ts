@@ -28,6 +28,7 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
     {
       corporateNumber: '9340001026142',
       datasetVersionId: 1,
+      process: '11',
       name: 'スグクル株式会社',
       kind: '301',
       prefectureCode: '46',
@@ -37,10 +38,16 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
       streetNumber: '国分中央一丁目２−３２',
       addressOutside: null,
       postCode: '8994332',
+      assignmentDate: '2023-12-01',
       updateDate: '2026-07-15',
+      changeDate: '2026-07-15',
       closeDate: null,
       closeCause: null,
       successorCorporateNumber: null,
+      enName: 'Sugukuru Co., Ltd.',
+      enPrefectureName: 'Kagoshima',
+      enCityName: '1-2-32 Kokubuchuo, Kirishima-shi',
+      enAddressOutside: null,
       furigana: 'スグクルカブシキガイシャ',
       hihyoji: '0',
     },
@@ -360,11 +367,21 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
 
     const corp = sc.corporation as Record<string, unknown>;
     expect(corp.name).toBe('スグクル株式会社');
+    expect(corp.en_name).toBe('Sugukuru Co., Ltd.');
+    expect(corp.en_address).toBe('1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima');
+    expect(corp.assignment_date).toBe('2023-12-01');
+    expect(corp.change_date).toBe('2026-07-15');
+    expect(corp.process_code).toBe('11');
+    expect(corp.process_label).toBe('商号又は名称の変更');
     expect(corp.status).toBe('active');
     expect(corp.successor_corporate_number).toBeNull();
     expect(corp.address_may_be_outdated).toBe(false);
 
     const textContent = (result.content as Array<{ type: string; text: string }>)[0]?.text;
+    expect(textContent).toContain('英語表記: Sugukuru Co., Ltd.');
+    expect(textContent).toContain('英語所在地: 1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima');
+    expect(textContent).toContain('指定年月日: 2023-12-01');
+    expect(textContent).toContain('直近変更: 2026-07-15 (商号又は名称の変更)');
     expect(textContent).toContain(`データ時点: ${currentDataAsOf}`);
     expect(textContent).toContain(NTA_CORPORATE_HOST_ATTRIBUTION);
     expect(textContent).not.toContain('出典: ' + '出典：');
@@ -468,6 +485,10 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
     expect(sc.registration_number).toBe('T9340001026142');
     expect(sc.status).toBe('registered');
     expect(sc.business_type).toBe('corporation');
+    expect(sc.country).toBe('domestic');
+    expect(sc.periods).toEqual([
+      { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+    ]);
     expect(sc.corporate_name).toBe('スグクル株式会社');
     expect(sc.location).toBe('鹿児島県霧島市国分中央１丁目２−３２');
     expect(sc.was_registered_on_reference_date).toBe(true);
@@ -477,12 +498,13 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
 
     const textContent = (result.content as Array<{ type: string; text: string }>)[0]?.text;
     expect(textContent).toContain('事業者区分: 法人');
+    expect(textContent).toContain('国内外区分: 国内事業者');
     expect(textContent).toContain('基準日（2024-01-01）時点で有効な登録事業者でした。');
     expect(textContent).toContain(NTA_INVOICE_HOST_ATTRIBUTION);
     expect(textContent).toContain(INVOICE_TAX_DISCLAIMER);
   });
 
-  it('lookup_invoice_issuer: 個人事業者の場合は氏名・屋号・所在地がnullで返ること', async () => {
+  it('lookup_invoice_issuer: 個人事業者の場合は氏名・屋号・所在地・国内外区分がnullで返ること', async () => {
     const { client } = await setupHostClient();
 
     const result = await client.callTool({
@@ -493,16 +515,18 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
     expect(result.isError).toBeFalsy();
     const sc = result.structuredContent as Record<string, unknown>;
     expect(sc.business_type).toBe('individual');
+    expect(sc.country).toBeNull();
     expect(sc.corporate_name).toBeNull();
     expect(sc.location).toBeNull();
 
     const textContent = (result.content as Array<{ type: string; text: string }>)[0]?.text;
     expect(textContent).toContain('事業者区分: 個人事業者');
+    expect(textContent).not.toContain('国内外区分');
     expect(textContent).not.toContain('山田');
     expect(textContent).not.toContain('世田谷区');
   });
 
-  it('lookup_invoice_issuer: 人格区分が空の場合は business_type: unknown、corporate_name: null、location: null で返ること', async () => {
+  it('lookup_invoice_issuer: 人格区分が空の場合は business_type: unknown、country: null、corporate_name: null、location: null で返ること', async () => {
     const { client } = await setupHostClient();
 
     const result = await client.callTool({
@@ -514,6 +538,7 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
     const sc = result.structuredContent as Record<string, unknown>;
     expect(sc.status).toBe('registered');
     expect(sc.business_type).toBe('unknown');
+    expect(sc.country).toBeNull();
     expect(sc.corporate_name).toBeNull();
     expect(sc.location).toBeNull();
   });
@@ -530,22 +555,29 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
     const sc = result.structuredContent as Record<string, unknown>;
     expect(sc.status).toBe('not_found');
     expect(sc.business_type).toBe('unknown');
+    expect(sc.country).toBeNull();
+    expect(sc.periods).toEqual([]);
     expect(sc.was_registered_on_reference_date).toBeNull();
 
     const textContent = (result.content as Array<{ type: string; text: string }>)[0]?.text;
     expect(textContent).not.toContain('基準日');
   });
 
-  it('lookup_invoice_issuer: 再登録された番号で前の登録期間中の日付が true になること', async () => {
+  it('lookup_invoice_issuer: 再登録された番号で前の登録期間中の日付が true になり periods に全期間が含まれること', async () => {
     const { client } = await setupHostClient();
 
     const resultPast = await client.callTool({
       name: 'lookup_invoice_issuer',
       arguments: { registration_number: 'T2000000000002', reference_date: '2023-12-01' },
     });
-    expect(
-      (resultPast.structuredContent as Record<string, unknown>).was_registered_on_reference_date,
-    ).toBe(true);
+    const pastSc = resultPast.structuredContent as Record<string, unknown>;
+    expect(pastSc.was_registered_on_reference_date).toBe(true);
+    expect(pastSc.periods).toEqual([
+      { registration_date: '2023-10-01', cancellation_date: '2024-03-31', expiration_date: null },
+      { registration_date: '2024-10-01', cancellation_date: null, expiration_date: null },
+    ]);
+    const pastText = (resultPast.content as Array<{ type: string; text: string }>)[0]?.text;
+    expect(pastText).toContain('登録期間履歴: 2023-10-01〜2024-03-31（取消） / 2024-10-01〜継続中');
 
     const resultMiddle = await client.callTool({
       name: 'lookup_invoice_issuer',
@@ -595,5 +627,20 @@ describe('Host Mode (DB) Integration Tests (合成テストデータ使用)', ()
     expect(zwRes.isError).toBeFalsy();
     const summary = (zwRes.content as Array<{ text: string }>)[0]?.text ?? '';
     expect(summary).toContain('「スグクル」');
+  });
+
+  it('search_corporate_by_name: ホスト版 (DB) で en_name を返却し、全銀協カナ入力 ｶ)ｽｸﾞｸﾙ でも一致すること', async () => {
+    const { client } = await setupHostClient();
+    const res = await client.callTool({
+      name: 'search_corporate_by_name',
+      arguments: { name: 'ｶ)ｽｸﾞｸﾙ' },
+    });
+    expect(res.isError).toBeFalsy();
+    const sc = res.structuredContent as {
+      results: Array<{ corporate_number: string; name: string; en_name?: string | null }>;
+    };
+    expect(sc.results[0]?.corporate_number).toBe('9340001026142');
+    expect(sc.results[0]?.name).toBe('スグクル株式会社');
+    expect(sc.results[0]?.en_name).toBe('Sugukuru Co., Ltd.');
   });
 });

@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
+### Added
+
+- **登録英語商号・英語所在地（`en_name`, `en_address`）の出力および逆引き検索**:
+  - `lookup_corporate_by_number` および `search_corporate_by_name`（`db` / `web-api` 両モード）に定款登録英語商号・英語所在地の出力と英語名逆引き検索（`db` モードは `en_name` 部分 GIN 索引 `0007_phase1_en_furigana_indexes.sql`、`web-api` モードは純ラテン入力時 `target='3'` 優先＋`target='1'` フォールバック）を追加。
+- **法人ライフサイクル・異動シグナルの公開**:
+  - `assignment_date`（法人番号指定年月日）、`change_date`（変更年月日）、`process_code` / `process_label`（処理区分）を `db` / `web-api` 両モードの構造化出力・要約テキスト・UI カードへ追加。
+- **全銀協カナ（`ｶ)ｽｸﾞｸﾙ` 等）デコード正規化およびフリガナ横断検索**:
+  - `src/domain/normalizer.ts` に全銀協法人格略語（`ｶ)`・`ﾕ)`・`ﾄﾞ)` 等）および半角カナ清音・小書き展開（`decodeZenginKana`）を追加し、`normalize_company_name` および `search_corporate_by_name`（`furigana` 索引横断＋`web-api` 後株フォールバックカーソル対応）へ統合。
+- **適格請求書発行事業者の国内外区分（`country`・法人等限定）および複数登録期間（`periods`）出力**:
+  - `lookup_invoice_issuer` に昇順の登録期間配列 `periods` と、人格区分が法人等（`kind === '2'`）の場合に限る国内外区分 `country`（`domestic` / `specified_foreign` / `other_foreign`）を追加（個人事業者 `kind === '1'` は多層ゲートにより常に `null`）。
+- **MCP Apps UI（SEP-1865）の 2026 年標準インタラクション拡張**:
+  - `toolinputpartial` ストリーミング中プレビュー強化、`updateModelContext` 同期拡張、ブラウザネイティブ View Transitions API（`prefers-reduced-motion` 対応・フォーカス復元付）、ネイティブ `popover="auto"` 補足ヘルプ（フォールバック付）、`<details>` 複数登録期間タイムライン、および拡張 TSV マスタ一括コピーを実装。
+
+### Security & Compliance
+
+- **プライバシーポリシー第 4 節の先行同期更新**:
+  - `docs/policy/privacy-policy.md`（および英語版・公式サイト）に法人番号指定年月日・英語表記・法人限定の国内外区分を明記し、個人事業者の国内外区分を保持・出力しないことを明文化。
+
 ## [1.1.4] - 2026-11-30
 
 ### Security
