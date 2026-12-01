@@ -17,6 +17,7 @@
  *     6. 異体字セレクタ (IVS / VS) 除去
  *     7. 空白類の揃え (タブ・連続スペース・全角/半角スペース)
  *     8. カタカナ語中のハイフン誤記 → 長音符 (ー) 補正および中点除去候補
+ *     9. 全銀協カナ略語（ｶ), (ｶ), ﾕ), ﾄﾞ), ｺﾞ), ｼ), ﾒ), ｿ), ｲ), ｼﾔ), ｻﾞ), ｶﾞｸ), ﾌｸ), ﾄｸ), 末尾 (ｶ 等）の境界限定デコード
  */
 
 export type KindHint =
@@ -468,9 +469,32 @@ export function normalizeCompanyName(raw: string): NormalizerResult {
   // 「株式會社」「醫療法人」「學校法人」のように法人種別自体が旧字体の場合は新字体変換後で再検出する
   const newWork = applyOldToNew(work);
   const directKindDetection = detectKind(work);
-  const kindOnNewOnly = directKindDetection.hint === null && newWork !== work;
-  const kindDetection = kindOnNewOnly ? detectKind(newWork) : directKindDetection;
+  const newWorkKindDetection =
+    directKindDetection.hint === null && newWork !== work ? detectKind(newWork) : null;
+  const kindOnNewOnly = newWorkKindDetection !== null && newWorkKindDetection.hint !== null;
+  let kindDetection = kindOnNewOnly ? newWorkKindDetection : directKindDetection;
   const workForKind = kindOnNewOnly ? newWork : work;
+
+  // Rule 9: 全銀協カナ略語（境界限定）デコード
+  let zenginCoreRaw: string | null = null;
+  if (kindDetection.hint === null) {
+    const zengin = decodeZenginKana(work);
+    if (zengin.canonicalKind !== null && zengin.hint !== null) {
+      appliedRules.push('rule9_zengin_kana_decoded');
+      kindDetection = {
+        hint: zengin.hint,
+        rawPosition: zengin.position,
+        entry: {
+          word: zengin.matchedToken ?? zengin.canonicalKind,
+          canonical: zengin.canonicalKind,
+          hint: zengin.hint,
+          invertible: zengin.invertible,
+          exactHintLabel: zengin.exactHintLabel,
+        },
+      };
+      zenginCoreRaw = zengin.coreRaw;
+    }
+  }
 
   // Rule 3: 英語法人名検出
   const enDetection = detectEnglishKind(work);
@@ -480,7 +504,8 @@ export function normalizeCompanyName(raw: string): NormalizerResult {
     kindDetection.hint === null && enDetection.hint !== null ? '3' : '1';
 
   // コア名 (法人種別を取り除いた部分)
-  const rawCoreName = stripKindFromName(workForKind, kindDetection);
+  const rawCoreName =
+    zenginCoreRaw !== null ? zenginCoreRaw : stripKindFromName(workForKind, kindDetection);
   const newCoreName = applyOldToNew(rawCoreName);
   const hasOldKanjiInCore = newCoreName !== rawCoreName || kindOnNewOnly;
 
@@ -756,6 +781,299 @@ export function hiraganaToKatakana(text: string): string {
   return text.replace(/[\u3041-\u3096]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60));
 }
 
+export interface ZenginKanaDecodeResult {
+  canonicalKind: string | null;
+  kanaKind: string | null;
+  coreKana: string;
+  coreKanaVariants: string[];
+  coreRaw: string;
+  position: PrefixOrSuffix;
+  invertible: boolean;
+  isZenginOrKanaQuery: boolean;
+  hint: KindHint | null;
+  exactHintLabel: boolean;
+  matchedToken: string | null;
+}
+
+interface ZenginTokenDefinition {
+  token: string;
+  canonicalKind: string;
+  kanaKind: string;
+  hint: KindHint;
+  invertible: boolean;
+  exactHintLabel: boolean;
+}
+
+const ZENGIN_TOKENS: ReadonlyArray<ZenginTokenDefinition> = [
+  {
+    token: 'ガク',
+    canonicalKind: '学校法人',
+    kanaKind: 'ガッコウホウジン',
+    hint: 'other_registered',
+    invertible: false,
+    exactHintLabel: false,
+  },
+  {
+    token: 'シヤ',
+    canonicalKind: '社団法人',
+    kanaKind: 'シャダンホウジン',
+    hint: 'other_registered',
+    invertible: false,
+    exactHintLabel: false,
+  },
+  {
+    token: 'シャ',
+    canonicalKind: '社団法人',
+    kanaKind: 'シャダンホウジン',
+    hint: 'other_registered',
+    invertible: false,
+    exactHintLabel: false,
+  },
+  {
+    token: 'フク',
+    canonicalKind: '社会福祉法人',
+    kanaKind: 'シャカイフクシホウジン',
+    hint: 'other_registered',
+    invertible: false,
+    exactHintLabel: false,
+  },
+  {
+    token: 'トク',
+    canonicalKind: '特定非営利活動法人',
+    kanaKind: 'トクテイヒエイリカツドウホウジン',
+    hint: 'npo_hojin',
+    invertible: false,
+    exactHintLabel: true,
+  },
+  {
+    token: 'ド',
+    canonicalKind: '合同会社',
+    kanaKind: 'ゴウドウガイシャ',
+    hint: 'godo_kaisha',
+    invertible: true,
+    exactHintLabel: true,
+  },
+  {
+    token: 'ゴ',
+    canonicalKind: '合同会社',
+    kanaKind: 'ゴウドウガイシャ',
+    hint: 'godo_kaisha',
+    invertible: true,
+    exactHintLabel: true,
+  },
+  {
+    token: 'ザ',
+    canonicalKind: '財団法人',
+    kanaKind: 'ザイダンホウジン',
+    hint: 'other_registered',
+    invertible: false,
+    exactHintLabel: false,
+  },
+  {
+    token: 'カ',
+    canonicalKind: '株式会社',
+    kanaKind: 'カブシキガイシャ',
+    hint: 'kabushiki_kaisha',
+    invertible: true,
+    exactHintLabel: true,
+  },
+  {
+    token: 'ユ',
+    canonicalKind: '有限会社',
+    kanaKind: 'ユウゲンガイシャ',
+    hint: 'yugen_kaisha',
+    invertible: true,
+    exactHintLabel: true,
+  },
+  {
+    token: 'シ',
+    canonicalKind: '合資会社',
+    kanaKind: 'ゴウシガイシャ',
+    hint: 'goshi_kaisha',
+    invertible: true,
+    exactHintLabel: true,
+  },
+  {
+    token: 'メ',
+    canonicalKind: '合名会社',
+    kanaKind: 'ゴウメイガイシャ',
+    hint: 'gomei_kaisha',
+    invertible: true,
+    exactHintLabel: true,
+  },
+  {
+    token: 'ソ',
+    canonicalKind: '相互会社',
+    kanaKind: 'ソウゴガイシャ',
+    hint: 'other_registered',
+    invertible: true,
+    exactHintLabel: false,
+  },
+  {
+    token: 'イ',
+    canonicalKind: '医療法人',
+    kanaKind: 'イリョウホウジン',
+    hint: 'other_registered',
+    invertible: false,
+    exactHintLabel: false,
+  },
+];
+
+const ZENGIN_TOKEN_MAP = new Map<string, ZenginTokenDefinition>(
+  ZENGIN_TOKENS.map((def) => [def.token, def]),
+);
+const ZENGIN_TOKEN_ALT = ZENGIN_TOKENS.map((def) => def.token).join('|');
+const ZENGIN_PREFIX_REGEX = new RegExp(`^(\\(?(${ZENGIN_TOKEN_ALT})\\))(?:[\\s・.\\-]+)?`);
+const ZENGIN_SUFFIX_PAREN_REGEX = new RegExp(`(?:[\\s・.\\-]+)?(\\((${ZENGIN_TOKEN_ALT})\\)?)$`);
+const ZENGIN_SUFFIX_DELIM_CLOSE_REGEX = new RegExp(`(?:[\\s・.\\-]+)((${ZENGIN_TOKEN_ALT})\\))$`);
+
+const KANJI_CHAR_REGEX = /[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/;
+const KANA_CHAR_REGEX = /[\u3041-\u3096\u30A1-\u30FC]/;
+const KANA_QUERY_ALLOWED_REGEX = /^[\u3041-\u3096\u30A1-\u30FC0-9A-Za-z\s()（）・.\-]+$/;
+
+function buildCoreKanaVariants(kanaBase: string): {
+  coreKana: string;
+  coreKanaVariants: string[];
+} {
+  const withoutParens = kanaBase.replace(/[()（）]+/g, '').trim();
+  const compact = withoutParens.replace(/[\s\u3000・.]+/g, '');
+  if (compact.length === 0) {
+    return { coreKana: '', coreKanaVariants: [] };
+  }
+  const variants = new Set<string>([compact]);
+  if (/[\s\u3000・.]/.test(withoutParens)) {
+    const withSpace = withoutParens.replace(/[\s\u3000・.]+/g, ' ').trim();
+    const withDot = withoutParens
+      .replace(/[\s\u3000.]+/g, '・')
+      .replace(/・+/g, '・')
+      .replace(/^・|・$/g, '')
+      .trim();
+    if (withSpace.length > 0) variants.add(withSpace);
+    if (withDot.length > 0) variants.add(withDot);
+  }
+  return {
+    coreKana: compact,
+    coreKanaVariants: Array.from(variants),
+  };
+}
+
+/**
+ * 全銀協カナ略語（ｶ), (ｶ), ｶ）, ﾕ), ﾄﾞ), ｺﾞ), ｼ), ﾒ), ｿ), ｲ), ｼﾔ), ｼｬ), ｻﾞ), ｶﾞｸ), ﾌｸ), ﾄｸ), 末尾 (ｶ 等）を
+ * 先頭または末尾の境界限定でデコードし、残余の半角カナ＋濁点・半濁点を NFKC 正規化する。
+ * 文字列中間の誤検出（一般商号の誤分割）を防ぐため、中間位置のトークンは展開しない。
+ */
+export function decodeZenginKana(raw: string): ZenginKanaDecodeResult {
+  const preCleaned = raw
+    .replace(INVISIBLE_FORMAT_REGEX, '')
+    .replace(VARIATION_SELECTOR_REGEX, '')
+    .replace(/[\r\n\t\u2028\u2029\u3000]+/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+
+  if (preCleaned.length === 0) {
+    return {
+      canonicalKind: null,
+      kanaKind: null,
+      coreKana: '',
+      coreKanaVariants: [],
+      coreRaw: '',
+      position: 'none',
+      invertible: false,
+      isZenginOrKanaQuery: false,
+      hint: null,
+      exactHintLabel: false,
+      matchedToken: null,
+    };
+  }
+
+  const normalized = normalizeKatakanaChoonpu(
+    preCleaned
+      .normalize('NFKC')
+      .replace(VARIATION_SELECTOR_REGEX, '')
+      .replace(/ {2,}/g, ' ')
+      .trim(),
+  );
+
+  let matchedDef: ZenginTokenDefinition | undefined;
+  let matchedToken: string | null = null;
+  let position: PrefixOrSuffix = 'none';
+  let coreRaw = normalized;
+
+  const prefixMatch = ZENGIN_PREFIX_REGEX.exec(normalized);
+  if (prefixMatch && prefixMatch[2]) {
+    matchedDef = ZENGIN_TOKEN_MAP.get(prefixMatch[2]);
+    if (matchedDef) {
+      matchedToken = prefixMatch[1] ?? null;
+      position = 'mae_kabu';
+      coreRaw = normalized.slice(prefixMatch[0].length).trim();
+    }
+  } else {
+    const suffixParenMatch = ZENGIN_SUFFIX_PAREN_REGEX.exec(normalized);
+    if (suffixParenMatch && suffixParenMatch[2]) {
+      matchedDef = ZENGIN_TOKEN_MAP.get(suffixParenMatch[2]);
+      if (matchedDef) {
+        matchedToken = suffixParenMatch[1] ?? null;
+        position = 'ato_kabu';
+        coreRaw = normalized.slice(0, suffixParenMatch.index).trim();
+      }
+    } else {
+      const suffixDelimMatch = ZENGIN_SUFFIX_DELIM_CLOSE_REGEX.exec(normalized);
+      if (suffixDelimMatch && suffixDelimMatch[2]) {
+        matchedDef = ZENGIN_TOKEN_MAP.get(suffixDelimMatch[2]);
+        if (matchedDef) {
+          matchedToken = suffixDelimMatch[1] ?? null;
+          position = 'ato_kabu';
+          coreRaw = normalized.slice(0, suffixDelimMatch.index).trim();
+        }
+      }
+    }
+  }
+
+  const hasKanji = KANJI_CHAR_REGEX.test(coreRaw);
+  const hasKana = KANA_CHAR_REGEX.test(coreRaw);
+  const isZenginOrKanaQuery =
+    matchedDef !== undefined || (!hasKanji && hasKana && KANA_QUERY_ALLOWED_REGEX.test(coreRaw));
+
+  let coreKana = '';
+  let coreKanaVariants: string[] = [];
+  if (!hasKanji && coreRaw.length > 0 && (matchedDef !== undefined || hasKana)) {
+    const kanaBase = hiraganaToKatakana(coreRaw);
+    const built = buildCoreKanaVariants(kanaBase);
+    coreKana = built.coreKana;
+    coreKanaVariants = built.coreKanaVariants;
+  }
+
+  if (matchedDef) {
+    return {
+      canonicalKind: matchedDef.canonicalKind,
+      kanaKind: matchedDef.kanaKind,
+      coreKana,
+      coreKanaVariants,
+      coreRaw,
+      position,
+      invertible: matchedDef.invertible,
+      isZenginOrKanaQuery,
+      hint: matchedDef.hint,
+      exactHintLabel: matchedDef.exactHintLabel,
+      matchedToken,
+    };
+  }
+
+  return {
+    canonicalKind: null,
+    kanaKind: null,
+    coreKana,
+    coreKanaVariants,
+    coreRaw,
+    position: 'none',
+    invertible: false,
+    isZenginOrKanaQuery,
+    hint: null,
+    exactHintLabel: false,
+    matchedToken: null,
+  };
+}
+
 export interface CorporateKindDetails {
   core: string;
   hadKind: boolean;
@@ -765,7 +1083,7 @@ export interface CorporateKindDetails {
 }
 
 /**
- * 先頭・末尾の法人格（略称・全角記号・旧字体を含む）を最長一致で検出し、
+ * 先頭・末尾の法人格（略称・全角記号・旧字体・全銀協カナ略語を含む）を最長一致で検出し、
  * コア商号・正式法人格・前後位置・前後反転可否を返す
  */
 export function extractCorporateKindDetails(raw: string): CorporateKindDetails {
@@ -810,6 +1128,16 @@ export function extractCorporateKindDetails(raw: string): CorporateKindDetails {
         invertible: Boolean(onNew.entry.invertible),
       };
     }
+  }
+  const zengin = decodeZenginKana(raw);
+  if (zengin.canonicalKind !== null) {
+    return {
+      core: zengin.coreRaw,
+      hadKind: true,
+      canonicalKind: zengin.canonicalKind,
+      position: zengin.position,
+      invertible: zengin.invertible,
+    };
   }
   return {
     core: raw.trim(),

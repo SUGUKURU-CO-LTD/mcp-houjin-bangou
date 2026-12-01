@@ -126,6 +126,7 @@ vi.mock('@modelcontextprotocol/ext-apps', () => ({
 }));
 
 import { bootstrapMcpUiApp } from '../../src/ui/views.js';
+import { buildInvoiceCardViewModel } from '../../src/ui/shared.js';
 
 function toKebabCase(key: string): string {
   return key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
@@ -1015,5 +1016,293 @@ describe('MCP Apps UI Controller (src/ui/views.ts)', () => {
     expect(env.root.allText).toContain('user_abort');
     app.emit('toolcancelled', {});
     expect(env.root.allText).toContain('ツールの実行がキャンセルされました。');
+  });
+
+  it('renders Phase 1 corporate/search/invoice fields, multi-period timeline, R5 individual country guard, and enhanced toolinputpartial/updateModelContext', async () => {
+    const app = (await bootstrapMcpUiApp({
+      name: 'test-ui',
+      version: '1.0.0',
+      defaultMode: 'corporate-card',
+    })) as unknown as FakeAppInstance;
+
+    // Enhanced toolinputpartial with reference_date & prefecture
+    app.emit('toolinputpartial', {
+      arguments: { registration_number: 'T9340001026142', reference_date: '2025-05-01' },
+    });
+    expect(env.root.allText).toContain(
+      'インボイス登録番号 T9340001026142（基準日: 2025-05-01）を照会中...',
+    );
+
+    app.emit('toolinputpartial', {
+      arguments: { name: 'Apple Japan', prefecture: '13' },
+    });
+    expect(env.root.allText).toContain('商号「Apple Japan」（都道府県コード: 13）を検索準備中...');
+
+    // Search results with en_name (.en-sub)
+    app.emit('toolresult', {
+      structuredContent: {
+        results: [
+          {
+            corporate_number: '9340001026142',
+            name: 'スグクル株式会社',
+            en_name: 'SUGUKURU CO., LTD.',
+            legal_type: '株式会社',
+            location: '鹿児島県霧島市',
+            update_date: '2026-07-15',
+            status: 'active',
+          },
+        ],
+        total_count: 1,
+        next_cursor: null,
+        data_as_of: '2026-10-31',
+        attribution: '出典',
+      },
+    });
+    const enSubEl = env.root.findAll((el) => el.className === 'en-sub')[0];
+    expect(enSubEl?.textContent).toBe('SUGUKURU CO., LTD.');
+
+    // Drill down to Corporate Card with Phase 1 fields & check updateModelContext
+    mockState.callServerToolImpl = async () => ({
+      structuredContent: {
+        corporation: {
+          ...SAMPLE_CORP_OUTPUT.corporation,
+          en_name: 'SUGUKURU CO., LTD.',
+          en_address: '1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima',
+          assignment_date: '2018-04-02',
+          change_date: '2026-07-01',
+          process_code: '12',
+          process_label: '国内所在地の変更',
+        },
+        data_as_of: '2026-10-31',
+        attribution: '出典',
+      },
+    });
+    env.root.findAll((el) => el.className === 'corp-select-btn')[0]?.click();
+    await flushMicrotasks();
+
+    expect(env.root.findAll((el) => el.className === 'en-name')[0]?.textContent).toBe(
+      'SUGUKURU CO., LTD.',
+    );
+    expect(env.root.allText).toContain('1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima');
+    expect(env.root.allText).toContain('2018-04-02');
+    expect(env.root.allText).toContain('2026-07-01 (国内所在地の変更)');
+    expect(mockState.updateModelContextSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        structuredContent: expect.objectContaining({
+          viewed_corporation: expect.objectContaining({
+            en_name: 'SUGUKURU CO., LTD.',
+            assignment_date: '2018-04-02',
+          }),
+        }),
+      }),
+    );
+
+    // Inline invoice check returning specified_foreign + multiple periods
+    const dateInput = env.root.querySelector('#invoice-ref-date');
+    if (dateInput) dateInput.value = '2025-05-01';
+    mockState.callServerToolImpl = async () => ({
+      structuredContent: {
+        ...SAMPLE_INVOICE_REGISTERED,
+        country: 'specified_foreign',
+        periods: [
+          {
+            registration_date: '2023-10-01',
+            cancellation_date: '2024-06-30',
+            expiration_date: null,
+          },
+          { registration_date: '2025-01-01', cancellation_date: null, expiration_date: null },
+        ],
+      },
+    });
+    env.root.querySelector('#check-invoice')?.click();
+    await flushMicrotasks();
+
+    expect(env.root.allText).toContain('特定国外事業者');
+    expect(env.root.findAll((el) => el.className === 'status excluded')).toHaveLength(1);
+    const details = env.root.findAll((el) => el.tagName === 'DETAILS')[0];
+    expect(details?.hasAttribute('open')).toBe(true);
+    const matchedPeriods = env.root.findAll(
+      (el) => el.className === 'period-item is-reference-match',
+    );
+    expect(matchedPeriods).toHaveLength(1);
+    expect(matchedPeriods[0]?.allText).toContain('2025-01-01 〜 継続中');
+    expect(matchedPeriods[0]?.allText).toContain('基準日該当');
+    expect(mockState.updateModelContextSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        structuredContent: expect.objectContaining({
+          verified_invoice_issuer: expect.objectContaining({
+            country: 'specified_foreign',
+            periods: expect.arrayContaining([
+              expect.objectContaining({ registration_date: '2025-01-01' }),
+            ]),
+          }),
+        }),
+      }),
+    );
+
+    // Standalone Invoice Card: domestic corporation -> neutral badge
+    app.emit('toolinput', {
+      arguments: { registration_number: 'T9340001026142', reference_date: '2025-05-01' },
+    });
+    app.emit('toolresult', {
+      structuredContent: {
+        ...SAMPLE_INVOICE_REGISTERED,
+        country: 'domestic',
+        periods: [
+          {
+            registration_date: '2023-10-01',
+            cancellation_date: '2024-06-30',
+            expiration_date: null,
+          },
+          { registration_date: '2025-01-01', cancellation_date: null, expiration_date: null },
+        ],
+      },
+    });
+    expect(env.root.allText).toContain('国内事業者');
+    expect(env.root.findAll((el) => el.className === 'status neutral')).toHaveLength(1);
+
+    // R5 strict defense: individual / unknown / omitted business_type / not_found NEVER show
+    // corporate_name, location, country, or 国内外区分 even if leaked in raw input
+    for (const blocked of [
+      { business_type: 'individual', status: 'registered' },
+      { business_type: 'unknown', status: 'registered' },
+      { business_type: undefined, status: 'registered' },
+      { business_type: 'corporation', status: 'not_found' },
+    ]) {
+      const leakedInput = {
+        registration_number: 'T1000000000001',
+        status: blocked.status,
+        ...(blocked.business_type !== undefined ? { business_type: blocked.business_type } : {}),
+        corporate_name: 'LEAKED_NAME',
+        location: 'LEAKED_LOCATION',
+        country: 'specified_foreign',
+        periods: [],
+        data_as_of: '2026-10-31',
+        attribution: '出典',
+        tax_disclaimer: '免責',
+      };
+      const blockedVm = buildInvoiceCardViewModel(leakedInput);
+      expect(blockedVm?.corporate_name).toBeNull();
+      expect(blockedVm?.location).toBeNull();
+      expect(blockedVm?.country).toBeNull();
+      expect(blockedVm?.country_label).toBeNull();
+
+      app.emit('toolresult', { structuredContent: leakedInput });
+      expect(env.root.allText).not.toContain('LEAKED_NAME');
+      expect(env.root.allText).not.toContain('LEAKED_LOCATION');
+      expect(env.root.allText).not.toContain('国内外区分');
+      expect(env.root.allText).not.toContain('特定国外事業者');
+      expect(env.root.allText).not.toContain('国内事業者');
+    }
+  });
+
+  it('handles Node-safe popover fallback (hidden toggle) and native popover="auto" when HTMLElement.prototype.popover exists', async () => {
+    // 1. Node FakeDomEnv without HTMLElement global
+    const app1 = (await bootstrapMcpUiApp({
+      name: 'test-ui',
+      version: '1.0.0',
+      defaultMode: 'corporate-card',
+    })) as unknown as FakeAppInstance;
+
+    app1.emit('toolresult', {
+      structuredContent: { ...SAMPLE_INVOICE_REGISTERED, country: 'domestic' },
+    });
+    const helpBtn = env.root.querySelector('#invoice-help-btn');
+    const helpPanel = env.root.querySelector('#invoice-help-popover');
+    expect(helpBtn).not.toBeNull();
+    expect(helpPanel).not.toBeNull();
+    expect(helpPanel?.hasAttribute('hidden')).toBe(true);
+    expect(helpBtn?.getAttribute('aria-expanded')).toBe('false');
+
+    helpBtn?.click();
+    expect(helpPanel?.hasAttribute('hidden')).toBe(false);
+    expect(helpBtn?.getAttribute('aria-expanded')).toBe('true');
+
+    const closeBtn = helpPanel?.findAll((el) => el.className.includes('help-popover-close'))[0];
+    closeBtn?.click();
+    expect(helpPanel?.hasAttribute('hidden')).toBe(true);
+    expect(helpBtn?.getAttribute('aria-expanded')).toBe('false');
+    expect(helpBtn?.focused).toBe(true);
+
+    // 2. Native popover="auto" when HTMLElement.prototype.popover is present
+    class FakeHtmlElement {
+      get popover(): string {
+        return '';
+      }
+      set popover(_v: string) {}
+    }
+    vi.stubGlobal('HTMLElement', FakeHtmlElement);
+    const app2 = (await bootstrapMcpUiApp({
+      name: 'test-ui',
+      version: '1.0.0',
+      defaultMode: 'corporate-card',
+    })) as unknown as FakeAppInstance;
+    app2.emit('toolresult', {
+      structuredContent: { ...SAMPLE_INVOICE_REGISTERED, country: 'domestic' },
+    });
+    const nativeBtn = env.root.querySelector('#invoice-help-btn');
+    const nativePanel = env.root.querySelector('#invoice-help-popover');
+    expect(nativePanel?.getAttribute('popover')).toBe('auto');
+    expect(nativePanel?.hasAttribute('hidden')).toBe(false);
+    expect(nativeBtn?.getAttribute('popovertarget')).toBe('invoice-help-popover');
+  });
+
+  it('uses document.startViewTransition when supported & not reduced-motion, routing focus on finished.finally, and falls back when reduced-motion is set', async () => {
+    let reducedMotion = false;
+    const finishedResolvers: Array<() => void> = [];
+    const startViewTransitionSpy = vi.fn((cb: () => void) => {
+      cb();
+      return {
+        finished: new Promise<void>((resolve) => {
+          finishedResolvers.push(resolve);
+        }),
+      };
+    });
+
+    (globalThis.document as unknown as Record<string, unknown>)['startViewTransition'] =
+      startViewTransitionSpy;
+    (globalThis.window as unknown as Record<string, unknown>)['matchMedia'] = vi.fn(
+      (query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)' ? reducedMotion : false,
+      }),
+    );
+
+    const app = (await bootstrapMcpUiApp({
+      name: 'test-ui',
+      version: '1.0.0',
+      defaultMode: 'search-results',
+    })) as unknown as FakeAppInstance;
+
+    app.emit('toolresult', { structuredContent: SAMPLE_SEARCH_OUTPUT });
+
+    // Drill down triggers startViewTransition and focuses h1[tabindex="-1"] after finished resolves
+    mockState.callServerToolImpl = async () => ({ structuredContent: SAMPLE_CORP_OUTPUT });
+    env.root.findAll((el) => el.className === 'corp-select-btn')[0]?.click();
+    await flushMicrotasks();
+
+    expect(startViewTransitionSpy).toHaveBeenCalledTimes(1);
+    const corpHeading = env.root.querySelector('h1[tabindex="-1"]');
+    expect(corpHeading?.focused).toBe(false);
+    finishedResolvers.shift()?.();
+    await flushMicrotasks();
+    expect(corpHeading?.focused).toBe(true);
+
+    // #nav-back triggers startViewTransition and restores focus on finish
+    env.root.querySelector('#nav-back')?.click();
+    expect(startViewTransitionSpy).toHaveBeenCalledTimes(2);
+    const restoredBtn = env.root.querySelector(
+      'tr[data-corporate-number="9340001026142"] .corp-select-btn',
+    );
+    expect(restoredBtn?.focused).toBe(false);
+    finishedResolvers.shift()?.();
+    await flushMicrotasks();
+    expect(restoredBtn?.focused).toBe(true);
+
+    // Reduced-motion skips startViewTransition and focuses immediately
+    reducedMotion = true;
+    env.root.findAll((el) => el.className === 'corp-select-btn')[0]?.click();
+    await flushMicrotasks();
+    expect(startViewTransitionSpy).toHaveBeenCalledTimes(2);
+    expect(env.root.querySelector('h1[tabindex="-1"]')?.focused).toBe(true);
   });
 });

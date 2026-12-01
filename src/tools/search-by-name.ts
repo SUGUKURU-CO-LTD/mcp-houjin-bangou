@@ -17,9 +17,16 @@ import type { McpLogger } from '../lib/mcp-logger.js';
 import { RateLimitError } from '../lib/errors.js';
 import { extractTraceFromMcpExtra } from '../lib/trace-context.js';
 import { kindLabel } from '../domain/kind-codes.js';
-import { sanitizeCompanyNameInput } from '../domain/normalizer.js';
+import {
+  decodeZenginKana,
+  extractCorporateKindDetails,
+  sanitizeCompanyNameInput,
+} from '../domain/normalizer.js';
 import { getToolAnnotations, type DataSourceMode } from '../domain/tool-annotations.js';
-import type { DbCorporateDataProvider } from '../repository/corporate-repository.js';
+import {
+  toHalfWidthAscii,
+  type DbCorporateDataProvider,
+} from '../repository/corporate-repository.js';
 import {
   encodeNameSearchCursor,
   decodeNameSearchCursor,
@@ -67,6 +74,11 @@ export const SearchResultItemSchema = z
   .object({
     corporate_number: z.string().describe('13-digit Japanese national corporate number'),
     name: z.string().describe('Official published corporate name'),
+    en_name: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('Registered English corporate name if published; null otherwise'),
     legal_type: z.string().describe('Corporate kind label in Japanese'),
     location: z.string().describe('Published head office location'),
     update_date: z.string().describe('Last record update date (YYYY-MM-DD)'),
@@ -105,7 +117,18 @@ export type SearchByNameInput = z.infer<typeof InputSchema>;
 export type SearchByNameOutput = z.infer<typeof OutputSchema>;
 
 const DESCRIPTION_JA =
-  '法人名（商号）から法人番号や所在地を検索します。検索結果は既定10件（最大20件）ずつ返却され、続きがある場合はカーソルを使用してページネーション取得できます。一致方式は、ホスト版では1〜2文字の検索語は前方一致、3文字以上は部分一致で検索します（ローカル版は国税庁Web-APIの前方一致検索）。 / Search Japanese corporations by company name (with optional prefecture filter and cursor-based pagination, up to 20 results per page) to retrieve corporate numbers, addresses, and statuses.';
+  '法人名（商号・英語表記・フリガナ/全銀協カナ略語を含む）から法人番号や所在地を検索します。検索結果は既定10件（最大20件）ずつ返却され、続きがある場合はカーソルを使用してページネーション取得できます。一致方式は、ホスト版では1〜2文字の検索語は前方一致、3文字以上は部分一致で検索します（ローカル版は国税庁Web-APIの前方一致検索・英語表記逆引き対応、フリガナ横断検索はホスト版DBモード専用）。 / Search Japanese corporations by company name (kanji, kana, Zengin half-width kana in Host DB mode, or registered English name, with optional prefecture filter and cursor-based pagination, up to 20 results per page).';
+
+function isPureLatinQuery(trimmed: string): boolean {
+  const ascii = toHalfWidthAscii(trimmed);
+  return /[A-Za-z]/.test(ascii) && !/[\u3040-\u30FF\u4E00-\u9FFF]/.test(ascii);
+}
+
+function nonEmptyOrNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed !== '' ? trimmed : null;
+}
 
 export interface SearchByNameDeps {
   ntaClient?: NtaClient;
@@ -169,6 +192,8 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
       // カーソルが指定されている場合、構文・上限・クエリ一致の事前検証
       let requestedOffset = 0;
       let requestedDivide = 1;
+      let requestedTarget: '1' | '3' | undefined;
+      let requestedZenginCore: boolean | undefined;
       if (cursor !== undefined && cursor !== '') {
         const decoded = decodeNameSearchCursor(cursor);
         if (
@@ -205,6 +230,8 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
         }
         requestedOffset = decoded.offset;
         requestedDivide = decoded.divide ?? 1;
+        requestedTarget = decoded.target;
+        requestedZenginCore = decoded.zenginCore;
       }
 
       // ホスト版 (自社 PostgreSQL DB 参照) モード
@@ -259,6 +286,7 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
           results: val.results.map((r) => ({
             corporate_number: r.corporate_number,
             name: r.name,
+            en_name: nonEmptyOrNull(r.en_name),
             legal_type: r.legal_type,
             location: r.location,
             update_date: r.update_date,
@@ -306,17 +334,83 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
         return createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized');
       }
 
-      let apiResult: Awaited<ReturnType<NtaClient['searchByName']>>;
-      try {
-        apiResult = await deps.ntaClient.searchByName({
-          name: trimmed,
+      const hasCursor = cursor !== undefined && cursor !== '';
+      const pureLatin = isPureLatinQuery(trimmed);
+
+      // NTA Web-API /4/name は furigana 列の単独検索に対応していないため（furigana 横断検索はホスト版 DB モード専用）、
+      // 全銀協カナ略語を含む場合は decodeZenginKana() / extractCorporateKindDetails() で展開した商号・コア名で target='1' 検索する。
+      const zengin = decodeZenginKana(trimmed);
+      const kindDetails = extractCorporateKindDetails(trimmed);
+      const isZenginTokenInput = zengin.canonicalKind !== null && zengin.coreRaw !== '';
+      const zenginCoreQuery =
+        zengin.coreKana !== ''
+          ? zengin.coreKana
+          : kindDetails.core !== ''
+            ? kindDetails.core
+            : trimmed;
+      const zenginFullQuery = isZenginTokenInput
+        ? zengin.position === 'mae_kabu'
+          ? `${zengin.canonicalKind}${zengin.coreRaw}`
+          : `${zengin.coreRaw}${zengin.canonicalKind}`
+        : trimmed;
+
+      const ntaClient = deps.ntaClient;
+      const callNtaSearch = async (
+        searchName: string,
+        target: '1' | '3',
+      ): Promise<Awaited<ReturnType<NtaClient['searchByName']>>> => {
+        return ntaClient.searchByName({
+          name: searchName,
           mode: '1', // 前方一致
-          target: '1', // JIS1-2水準あいまい検索
+          target,
           ...(prefecture !== undefined && { address: prefecture }),
           change: '0',
           close: '1', // 閉鎖法人も含めて検索
           divide: requestedDivide,
         });
+      };
+
+      let activeTarget: '1' | '3' = hasCursor ? (requestedTarget ?? '1') : pureLatin ? '3' : '1';
+      let usedZenginCore = Boolean(requestedZenginCore);
+      const latinName = toHalfWidthAscii(trimmed)
+        .replace(/\u3000/g, ' ')
+        .replace(/ {2,}/g, ' ')
+        .trim();
+      let apiResult: Awaited<ReturnType<NtaClient['searchByName']>>;
+      try {
+        if (!hasCursor && pureLatin) {
+          apiResult = await callNtaSearch(latinName, '3');
+          const needsTarget1Fallback =
+            (Result.isErr(apiResult) && apiResult.error.httpStatus === 400) ||
+            (Result.isOk(apiResult) &&
+              apiResult.value.corporations.filter((c) => c.process !== '99').length === 0);
+          if (needsTarget1Fallback) {
+            activeTarget = '1';
+            apiResult = await callNtaSearch(trimmed, '1');
+          }
+        } else if (hasCursor && pureLatin) {
+          const queryForTarget = activeTarget === '3' ? latinName : trimmed;
+          apiResult = await callNtaSearch(queryForTarget, activeTarget);
+        } else if (isZenginTokenInput) {
+          const primaryZenginQuery =
+            usedZenginCore || zengin.position === 'ato_kabu' ? zenginCoreQuery : zenginFullQuery;
+          apiResult = await callNtaSearch(primaryZenginQuery, '1');
+          if (
+            !hasCursor &&
+            !usedZenginCore &&
+            zengin.position === 'mae_kabu' &&
+            zenginCoreQuery !== primaryZenginQuery &&
+            Result.isOk(apiResult) &&
+            apiResult.value.corporations.filter((c) => c.process !== '99').length === 0
+          ) {
+            usedZenginCore = true;
+            apiResult = await callNtaSearch(zenginCoreQuery, '1');
+          }
+        } else {
+          const effectiveName =
+            zengin.isZenginOrKanaQuery && zengin.coreRaw !== '' ? zengin.coreRaw : trimmed;
+          apiResult = await callNtaSearch(effectiveName, activeTarget);
+        }
       } catch (err) {
         if (err instanceof RateLimitError) {
           deps.logger.warn('tool_access', {
@@ -407,6 +501,8 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
           data_as_of: dataAsOf,
           queryKey,
           divide: requestedDivide,
+          ...(pureLatin ? { target: activeTarget } : {}),
+          ...(usedZenginCore ? { zenginCore: true } : {}),
         });
       } else if (parsed.header.divideNumber < parsed.header.divideSize) {
         // 次の Web-API 分割 (divide) がある場合
@@ -415,6 +511,8 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
           data_as_of: dataAsOf,
           queryKey,
           divide: parsed.header.divideNumber + 1,
+          ...(pureLatin ? { target: activeTarget } : {}),
+          ...(usedZenginCore ? { zenginCore: true } : {}),
         });
       }
 
@@ -431,6 +529,7 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
         return {
           corporate_number: raw.corporate_number,
           name: raw.name,
+          en_name: nonEmptyOrNull(raw.en_name),
           legal_type: kindLabel(raw.kind, 'ja'),
           location,
           update_date: raw.update_date,

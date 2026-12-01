@@ -40,7 +40,7 @@ export type NormalizeCompanyNameInput = z.infer<typeof InputSchema>;
 export type NormalizeCompanyNameOutput = z.infer<typeof OutputSchema>;
 
 const DESCRIPTION_JA =
-  '企業名の表記ゆれ（全角・半角英数字、(株)や株式会社の表記位置、旧字体・異体字、特殊記号、スペース等）を正規化します（ローカル処理）。 / Locally normalize Japanese company name variations (full/half-width characters, legal entity abbreviations like (株), old/variant kanji, symbols, and whitespace) for corporate lookup.';
+  '企業名の表記ゆれ（全角・半角英数字、(株)や株式会社の表記位置、全銀協半角カナ略語 ｶ) 等、旧字体・異体字、特殊記号、スペース等）を正規化します（ローカル処理）。 / Locally normalize Japanese company name variations (full/half-width characters, legal entity abbreviations like (株) or Zengin kana ｶ), old/variant kanji, symbols, and whitespace) for corporate lookup.';
 
 const KIND_HINT_TO_LABEL: Record<KindHint, string | null> = {
   kabushiki_kaisha: '株式会社',

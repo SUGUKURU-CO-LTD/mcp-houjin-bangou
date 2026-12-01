@@ -97,16 +97,17 @@ export function registerInvoiceVerificationCheckPrompt(
 登録番号: ${tNumber}${dateLine}${issuerLine}
 
 【実行手順】
-1. lookup_invoice_issuer ツールに registration_number="${tNumber}"${parsed.transaction_date ? ` および reference_date="${parsed.transaction_date}"` : ''} を渡して1件照会し、公表データ上の登録状態（status）、事業者区分（business_type）、登録・取消・失効年月日、基準日時点の有効性（was_registered_on_reference_date）を確認する（※ローカル web-api モードで DATA_UNAVAILABLE が返った場合は、ホスト版または DATA_SOURCE=db が必要である旨を案内し、手順2以降の法人照会のみ実施する）
-2. 事業者区分が法人（corporation）の場合（または validate_corporate_number で 13桁番号 "${digits13}" の検査用数字が一致し法人である可能性がある場合）、lookup_corporate_by_number ツールに corporate_number="${digits13}" を渡して照会し、法人の状態（active / closed）、閉鎖年月日・閉鎖事由、承継先法人番号（successor_corporate_number）、所在地注記フラグ（address_may_be_outdated）を確認する（承継先法人番号がある場合は承継先も1件照会して社名変更・合併承継の事実を補足する）
-3. 発行元法人名が指定されており、かつ事業者区分が個人事業者（individual）でない場合は、normalize_company_name ツールで表記ゆれを正規化し、公表名称（corporate_name / name）との一致・表記差・旧社名の可能性を確認する
+1. lookup_invoice_issuer ツールに registration_number="${tNumber}"${parsed.transaction_date ? ` および reference_date="${parsed.transaction_date}"` : ''} を渡して1件照会し、公表データ上の登録状態（status）、事業者区分（business_type）、国内外区分（country ※法人・人格のない社団等の場合のみ）、登録期間履歴（periods）、登録・取消・失効年月日、基準日時点の有効性（was_registered_on_reference_date）を確認する（※ローカル web-api モードで DATA_UNAVAILABLE が返った場合は、ホスト版または DATA_SOURCE=db が必要である旨を案内し、手順2以降の法人照会のみ実施する）
+2. 事業者区分が法人（corporation）の場合（または validate_corporate_number で 13桁番号 "${digits13}" の検査用数字が一致し法人である可能性がある場合）、lookup_corporate_by_number ツールに corporate_number="${digits13}" を渡して照会し、法人の状態（active / closed）、指定年月日（assignment_date）、直近の変更年月日・公表処理区分（change_date / process_label）、閉鎖年月日・閉鎖事由、承継先法人番号（successor_corporate_number）、所在地注記フラグ（address_may_be_outdated）を確認する（承継先法人番号がある場合は承継先も1件照会して社名変更・合併承継の事実を補足する）
+3. 発行元法人名が指定されており、かつ事業者区分が個人事業者（individual）でない場合は、normalize_company_name ツールで表記ゆれを正規化し、公表名称（corporate_name / name / en_name）との一致・表記差・旧社名の可能性を確認する
 4. 以下の構成で客観的な確認記録を整理して提示:
    - 照会した登録番号 (${tNumber})
-   - 事業者区分 (法人 / 個人事業者 / 人格のない社団等 / 不明 ※個人事業者の場合は氏名・屋号・所在地は非公表である旨を明記し推測しない)
+   - 事業者区分 (法人 / 個人事業者 / 人格のない社団等 / 不明 ※個人事業者の場合は氏名・屋号・所在地・国内外区分は非公表である旨を明記し推測しない)
+   - 国内外区分 (法人・人格のない社団等で country が公表されている場合のみ: 国内事業者 / 特定国外事業者 / 特定国外事業者以外の国外事業者 ※税務上の取扱いの判断は行わない)
    - インボイス公表状態 (registered / cancelled / expired / not_found ※not_found は公表データに該当がないことを示し、未登録を確定するものではない旨を明記)
-   - 登録年月日・取消年月日・失効年月日 (該当がある項目のみ)
+   - 登録年月日・取消年月日・失効年月日および複数回の登録期間履歴 (periods が複数ある場合は時系列で整理)
    - 取引年月日時点の登録有効性事実 (取引年月日指定時のみ was_registered_on_reference_date の結果と、取引年月日が data_as_of より後の場合は月次データ未反映期間の注記)
-   - 法人の公表情報・存続状態 (法人の場合のみ: 正式名称・本店所在地・active/closed・閉鎖事由・承継先法人番号)
+   - 法人の公表情報・存続状態 (法人の場合のみ: 正式名称・英語表記・本店所在地・指定年月日・直近変更日/公表処理区分・active/closed・閉鎖事由・承継先法人番号)
    - 発行元名称との照合結果 (発行元法人名が指定された法人の場合のみ)
    - データの時点 (各ツール出力の data_as_of)
 5. 末尾に必ず使用した各ツールの出力に含まれる attribution（出典表示: インボイスは「${NTA_INVOICE_HOST_ATTRIBUTION}」、法人番号は「${corporateAttribution}」）および tax_disclaimer（「${INVOICE_TAX_DISCLAIMER}」）をそのまま記載

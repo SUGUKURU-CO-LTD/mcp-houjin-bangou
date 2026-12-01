@@ -1,0 +1,4 @@
+CREATE INDEX "idx_corporate_numbers_en_name_trgm" ON "corporate_numbers" USING gin ("en_name" gin_trgm_ops) WHERE "corporate_numbers"."en_name" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "idx_corporate_numbers_furigana" ON "corporate_numbers" USING btree ("furigana") WHERE "corporate_numbers"."furigana" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "idx_corporate_numbers_furigana_pattern" ON "corporate_numbers" USING btree ("furigana" text_pattern_ops) WHERE "corporate_numbers"."furigana" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "idx_corporate_numbers_furigana_trgm" ON "corporate_numbers" USING gin ("furigana" gin_trgm_ops) WHERE "corporate_numbers"."furigana" IS NOT NULL;

@@ -56,7 +56,7 @@ export interface InvoiceCsvRow {
   process: string; // 列3 (項番9): 事業者処理区分 (01, 02, 03, 04, 99)
   correct: string; // 列4 (項番10): 訂正区分 (0, 1)
   kind: string; // 列5 (項番11): 人格区分 (1:個人, 2:法人（人格のない社団等を含む）)
-  country?: string; // 列6 (項番12): 国内外区分 (1:国内, 2:国外, 3:特定国外事業者)
+  country?: string; // 列6 (項番12): 国内外区分 (1:国内事業者, 2:特定国外事業者, 3:特定国外事業者以外の国外事業者)
   latest: string; // 列7 (項番13): 最新履歴 (0:過去情報, 1:最新情報)
   registrationDate?: string; // 列8 (項番14): 登録年月日 (YYYY-MM-DD)
   updateDate: string; // 列9 (項番15): 更新年月日 (YYYY-MM-DD)

@@ -4,7 +4,7 @@
 
 会社名は、たいてい少し間違っている。名刺では「(株)」になり、営業リストでは旧字体が混ざり、請求書では全角と半角が並ぶ。それでも、顧客管理、与信、請求、KYC、バックオフィスのデータベースは、正しい法人番号と正式な所在地、そして適格請求書発行事業者の登録状況を必要とする。
 
-`@sugukuru/mcp-houjin-bangou` は、国税庁の法人番号公表情報および適格請求書発行事業者公表情報を AI エージェントから安全に使うための Model Context Protocol (MCP) サーバである。13桁の法人番号検索、法人名検索、チェックデジット検証、表記揺れ正規化、適格請求書発行事業者の登録確認（5ツール）に加え、3つの実務ワークフロー Prompts、MCP Apps UI Resources（法人カード・検索結果一覧）、Completion、Server Card を実装している。
+`@sugukuru/mcp-houjin-bangou` は、国税庁の法人番号公表情報および適格請求書発行事業者公表情報を AI エージェントから安全に使うための Model Context Protocol (MCP) サーバである。13桁の法人番号検索、法人名検索、チェックデジット検証、表記揺れ正規化、適格請求書発行事業者の登録確認（5ツール）に加え、4つの実務ワークフロー Prompts、MCP Apps UI Resources（法人カード・検索結果一覧）、Completion、Server Card を実装している。
 
 目的は、単なる API ラッパーを出すことではない。不完全な会社情報を、公的な事実へ接続する小さな標準層を作ることにある。
 
@@ -16,7 +16,7 @@
 - 表記揺れ（前株・後株、略称、英語法人格、旧字体、全角半角等）を正規化し、最適化された検索語を生成する（`normalize_company_name`）。
 - インボイス登録番号（`T`+13桁）から、適格請求書発行事業者の登録状態と基準日時点の登録有効性を確認する（`lookup_invoice_issuer`、ホスト版 / `DATA_SOURCE=db` 対応）。
 - すべてのデータ照会応答にデータ基準日（`data_as_of`）および国税庁利用規約準拠の出典表記（`attribution`）を必須同梱する。
-- 取引先マスタ作成（`company-master-record`）、営業リスト補完（`sales-list-enrichment`）、顧客マスタ重複検知（`customer-master-dedup`）の 3 つの MCP Prompts を同梱する。
+- 取引先マスタ作成（`company-master-record`）、営業リスト補完（`sales-list-enrichment`）、顧客マスタ重複検知（`customer-master-dedup`）、受領請求書インボイス確認（`invoice-verification-check`）の 4 つの MCP Prompts を同梱する。
 - MCP Apps UI（`ui://corporate-card/mcp-app.html`：法人詳細カード・インボイス確認カード、`ui://search-results/mcp-app.html`：検索結果一覧）に対応しつつ、UI 非対応クライアントでも `structuredContent` とテキスト要約だけで完結する設計を備える。
 
 ## 3. 実務ワークフロー
@@ -92,7 +92,7 @@ flowchart LR
 
 - **npm**: `@sugukuru/mcp-houjin-bangou`
 - **GitHub**: `SUGUKURU-CO-LTD/mcp-houjin-bangou`
-- **Release**: `v1.1.4`
+- **Release**: `v1.2.0`
 - **MCP Server Card**: `/.well-known/mcp.json`
 - **ドキュメント**: README、API リファレンス、ADR、セキュリティ文書、利用規約、プライバシーポリシー
 

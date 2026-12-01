@@ -31,6 +31,7 @@ import {
   isInvoiceOutput,
   type CorporateCardViewModel,
   type InvoiceCardViewModel,
+  type InvoiceRegistrationPeriod,
   type LookupCorporateOutput,
   type LookupInvoiceOutput,
   type SearchCorporateOutput,
@@ -38,6 +39,43 @@ import {
   type SearchResultsViewModel,
   type ToolErrorViewModel,
 } from './shared';
+
+function isReducedMotionPreferred(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  } catch {
+    return false;
+  }
+}
+
+function runWithViewTransition(updateDom: () => void, afterFinish?: () => void): void {
+  const docWithVt = document as Document & {
+    startViewTransition?: (cb: () => void) => { finished?: Promise<unknown> };
+  };
+  if (typeof docWithVt.startViewTransition === 'function' && !isReducedMotionPreferred()) {
+    try {
+      const transition = docWithVt.startViewTransition(() => {
+        updateDom();
+      });
+      if (transition?.finished && typeof transition.finished.finally === 'function') {
+        void transition.finished.finally(() => {
+          afterFinish?.();
+        });
+      } else {
+        afterFinish?.();
+      }
+      return;
+    } catch {
+      // Fall back to immediate DOM update if startViewTransition throws.
+    }
+  }
+  updateDom();
+  afterFinish?.();
+}
 
 export type DefaultUiMode = 'corporate-card' | 'search-results';
 
@@ -320,17 +358,20 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
         if (!popped) return;
         abortInFlight();
         clearTimers();
+        const prevKind = currentState?.kind;
         currentState = popped.state;
-        renderCurrentState(false);
-        window.scrollTo({ top: popped.scrollY, behavior: 'instant' as ScrollBehavior });
-        if (popped.focusSelector) {
-          try {
-            const target = root?.querySelector<HTMLElement>(popped.focusSelector);
-            target?.focus();
-          } catch {
-            // Ignore malformed focus restoration selectors safely.
+        const restoreScrollAndFocus = (): void => {
+          window.scrollTo({ top: popped.scrollY, behavior: 'instant' as ScrollBehavior });
+          if (popped.focusSelector) {
+            try {
+              const target = root?.querySelector<HTMLElement>(popped.focusSelector);
+              target?.focus();
+            } catch {
+              // Ignore malformed focus restoration selectors safely.
+            }
           }
-        }
+        };
+        renderCurrentState(false, prevKind !== popped.state.kind, restoreScrollAndFocus);
       });
       bar.appendChild(backBtn);
     } else {
@@ -370,6 +411,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     backLabel: string,
     focusSelector?: string,
   ): void {
+    const prevKind = currentState?.kind;
     if (currentState !== null) {
       historyStack.push({
         state: currentState,
@@ -379,7 +421,150 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       });
     }
     currentState = nextState;
-    renderCurrentState(true);
+    renderCurrentState(true, prevKind !== nextState.kind);
+  }
+
+  function createCountryPill(vm: InvoiceCardViewModel): HTMLSpanElement | null {
+    if (
+      (vm.business_type !== 'corporation' && vm.business_type !== 'other') ||
+      vm.country === null ||
+      vm.country_label === null
+    ) {
+      return null;
+    }
+    const className = vm.country === 'specified_foreign' ? 'excluded' : 'neutral';
+    const glyph = vm.country === 'specified_foreign' ? '▲' : '●';
+    return createStatusPill(className, glyph, vm.country_label);
+  }
+
+  function isDateInPeriod(period: InvoiceRegistrationPeriod, referenceDate: string): boolean {
+    if (referenceDate === '') return false;
+    const afterOrOnReg = referenceDate >= period.registration_date;
+    const beforeCancel =
+      period.cancellation_date === null || referenceDate < period.cancellation_date;
+    const beforeExpire = period.expiration_date === null || referenceDate < period.expiration_date;
+    return afterOrOnReg && beforeCancel && beforeExpire;
+  }
+
+  function formatPeriodText(period: InvoiceRegistrationPeriod): string {
+    const endLabel = period.cancellation_date
+      ? `${period.cancellation_date}（取消）`
+      : period.expiration_date
+        ? `${period.expiration_date}（失効）`
+        : '継続中';
+    return `${period.registration_date} 〜 ${endLabel}`;
+  }
+
+  function createPeriodTimelineElement(
+    periods: InvoiceRegistrationPeriod[],
+    referenceDate: string,
+  ): HTMLElement {
+    const details = document.createElement('details');
+    details.className = 'period-details';
+    details.setAttribute('open', '');
+
+    const summary = document.createElement('summary');
+    summary.textContent = `登録期間履歴（${periods.length}件）`;
+    details.appendChild(summary);
+
+    const list = document.createElement('ol');
+    list.className = 'period-timeline';
+    for (const p of periods) {
+      const li = document.createElement('li');
+      const matched = isDateInPeriod(p, referenceDate);
+      li.className = matched ? 'period-item is-reference-match' : 'period-item';
+
+      const rangeSpan = document.createElement('span');
+      rangeSpan.className = 'tabular';
+      rangeSpan.textContent = formatPeriodText(p);
+      li.appendChild(rangeSpan);
+
+      if (matched) {
+        const badge = document.createElement('span');
+        badge.className = 'period-match-badge';
+        badge.textContent = '基準日該当';
+        li.appendChild(badge);
+      }
+      list.appendChild(li);
+    }
+    details.appendChild(list);
+    return details;
+  }
+
+  function createInvoiceHelpDisclosure(idPrefix: string): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'help-popover-wrap';
+
+    const popoverId = `${idPrefix}-help-popover`;
+    const btnId = `${idPrefix}-help-btn`;
+    const supportsPopover =
+      typeof HTMLElement !== 'undefined' && 'popover' in HTMLElement.prototype;
+
+    const triggerBtn = document.createElement('button');
+    triggerBtn.type = 'button';
+    triggerBtn.id = btnId;
+    triggerBtn.className = 'btn-ghost help-popover-trigger';
+    triggerBtn.textContent = '基準日の判定・データ時点について';
+
+    const panel = document.createElement('div');
+    panel.id = popoverId;
+    panel.className = 'help-popover';
+    panel.setAttribute('role', 'note');
+
+    const titleP = document.createElement('p');
+    titleP.className = 'help-popover-title';
+    titleP.textContent = '基準日の判定・データ時点について';
+    panel.appendChild(titleP);
+
+    const helpLines = [
+      '基準日指定時は、公表された各登録期間（登録年月日 ≦ 基準日 ＜ 取消・失効年月日）に該当するかを表示します。',
+      '基準日がデータ時点より後の場合、データ時点以降の登録取消・失効等は反映されていません。',
+      '本表示は公表事実の確認に限られ、税理士法第2条に定める税務相談・仕入税額控除の判断は行いません。',
+    ];
+    for (const line of helpLines) {
+      const p = document.createElement('p');
+      p.className = 'help-popover-body';
+      p.textContent = line;
+      panel.appendChild(p);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'btn-ghost help-popover-close';
+    closeBtn.textContent = '閉じる';
+    panel.appendChild(closeBtn);
+
+    if (supportsPopover) {
+      panel.setAttribute('popover', 'auto');
+      triggerBtn.setAttribute('popovertarget', popoverId);
+      closeBtn.setAttribute('popovertarget', popoverId);
+      closeBtn.setAttribute('popovertargetaction', 'hide');
+      closeBtn.addEventListener('click', () => {
+        triggerBtn.focus();
+      });
+    } else {
+      panel.setAttribute('hidden', '');
+      triggerBtn.setAttribute('aria-expanded', 'false');
+      triggerBtn.setAttribute('aria-controls', popoverId);
+      triggerBtn.addEventListener('click', () => {
+        const isHidden = panel.hasAttribute('hidden');
+        if (isHidden) {
+          panel.removeAttribute('hidden');
+          triggerBtn.setAttribute('aria-expanded', 'true');
+        } else {
+          panel.setAttribute('hidden', '');
+          triggerBtn.setAttribute('aria-expanded', 'false');
+        }
+      });
+      closeBtn.addEventListener('click', () => {
+        panel.setAttribute('hidden', '');
+        triggerBtn.setAttribute('aria-expanded', 'false');
+        triggerBtn.focus();
+      });
+    }
+
+    wrap.append(triggerBtn, panel);
+    return wrap;
   }
 
   function renderLoadingSkeleton(message: string): void {
@@ -459,8 +644,14 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       const vm = buildCorporateCardViewModel(output);
       pushHistoryAndTransition({ kind: 'corporate-card', output }, backLabel, focusSelector);
       if (vm) {
+        const extraMeta = [
+          vm.en_name ? `英語表記: ${vm.en_name}` : '',
+          vm.assignment_date ? `指定年月日: ${vm.assignment_date}` : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
         void syncModelContext(
-          `ユーザーが法人カードを表示中: ${vm.name}（法人番号: ${vm.corporate_number}, 状態: ${vm.status_badge.label}, データ時点: ${vm.data_as_of ?? '不明'}）`,
+          `ユーザーが法人カードを表示中: ${vm.name}（法人番号: ${vm.corporate_number}, 状態: ${vm.status_badge.label}${extraMeta ? `, ${extraMeta}` : ''}, データ時点: ${vm.data_as_of ?? '不明'}）`,
           { viewed_corporation: vm },
         );
       }
@@ -593,8 +784,15 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       renderCurrentState(false);
       const invVm = buildInvoiceCardViewModel(invOutput);
       if (invVm) {
+        const extraMeta = [
+          invVm.country_label ? `国内外区分: ${invVm.country_label}` : '',
+          invVm.periods.length > 0 ? `登録期間数: ${invVm.periods.length}` : '',
+          referenceDate ? `基準日: ${referenceDate}` : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
         void syncModelContext(
-          `ユーザーが適格請求書発行事業者情報を確認: ${invVm.registration_number} (${invVm.status_badge.label}${referenceDate ? `, 基準日: ${referenceDate}` : ''}, データ時点: ${invVm.data_as_of ?? '不明'})`,
+          `ユーザーが適格請求書発行事業者情報を確認: ${invVm.registration_number} (${invVm.status_badge.label}${extraMeta ? `, ${extraMeta}` : ''}, データ時点: ${invVm.data_as_of ?? '不明'})`,
           { verified_invoice_issuer: invVm, reference_date: referenceDate || null },
         );
       }
@@ -647,14 +845,25 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     code.textContent = invVm.registration_number;
     appendFact(dl, '登録番号', code);
     appendFact(dl, '事業者区分', invVm.business_type_label);
-    if (invVm.registration_date !== null) {
-      appendFact(dl, '登録年月日', invVm.registration_date);
+    const countryPill = createCountryPill(invVm);
+    if (countryPill !== null) {
+      appendFact(dl, '国内外区分', countryPill);
     }
-    if (invVm.cancellation_date !== null) {
-      appendFact(dl, '取消年月日', invVm.cancellation_date);
-    }
-    if (invVm.expiration_date !== null) {
-      appendFact(dl, '失効年月日', invVm.expiration_date);
+    if (invVm.periods.length > 1) {
+      appendFact(dl, '登録期間履歴', createPeriodTimelineElement(invVm.periods, referenceDate));
+    } else {
+      const regDate = invVm.periods[0]?.registration_date ?? invVm.registration_date;
+      const cancelDate = invVm.periods[0]?.cancellation_date ?? invVm.cancellation_date;
+      const expireDate = invVm.periods[0]?.expiration_date ?? invVm.expiration_date;
+      if (regDate !== null) {
+        appendFact(dl, '登録年月日', regDate);
+      }
+      if (cancelDate !== null) {
+        appendFact(dl, '取消年月日', cancelDate);
+      }
+      if (expireDate !== null) {
+        appendFact(dl, '失効年月日', expireDate);
+      }
     }
     if (invVm.reference_date_verdict !== null) {
       const verdictPill = createStatusPill(
@@ -668,6 +877,8 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       appendFact(dl, 'データ時点', invVm.data_as_of);
     }
     box.appendChild(dl);
+
+    box.appendChild(createInvoiceHelpDisclosure('inline-invoice'));
 
     if (referenceDate !== '' && invVm.data_as_of !== null && referenceDate > invVm.data_as_of) {
       const horizonWarn = document.createElement('p');
@@ -729,6 +940,13 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       titleWrap.appendChild(kanaP);
     }
 
+    if (vm.en_name !== null) {
+      const enP = document.createElement('p');
+      enP.className = 'en-name';
+      enP.textContent = vm.en_name;
+      titleWrap.appendChild(enP);
+    }
+
     const statusPill = createStatusPill(
       vm.status_badge.className,
       vm.status === 'closed' ? '■' : '●',
@@ -758,6 +976,10 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       appendFact(facts, '本店所在地', locWrap);
     } else {
       appendFact(facts, '本店所在地', vm.location);
+    }
+
+    if (vm.en_address !== null) {
+      appendFact(facts, '英語所在地', vm.en_address);
     }
 
     const postSpan = document.createElement('span');
@@ -797,10 +1019,28 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       appendFact(facts, '承継先法人番号', succWrap);
     }
 
+    if (vm.assignment_date !== null) {
+      const assignSpan = document.createElement('span');
+      assignSpan.className = 'tabular';
+      assignSpan.textContent = vm.assignment_date;
+      appendFact(facts, '指定年月日', assignSpan);
+    }
+
     const updateSpan = document.createElement('span');
     updateSpan.className = 'tabular';
     updateSpan.textContent = vm.update_date;
     appendFact(facts, '最終更新日', updateSpan);
+
+    if (vm.change_date !== null || vm.process_label !== null) {
+      const changeText =
+        vm.change_date !== null && vm.process_label !== null
+          ? `${vm.change_date} (${vm.process_label})`
+          : (vm.change_date ?? vm.process_label ?? '');
+      const changeSpan = document.createElement('span');
+      changeSpan.className = 'tabular';
+      changeSpan.textContent = changeText;
+      appendFact(facts, '直近異動', changeSpan);
+    }
 
     if (vm.data_as_of !== null) {
       const asOfSpan = document.createElement('span');
@@ -1020,6 +1260,11 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     appendFact(facts, '登録番号', regCode);
     appendFact(facts, '事業者区分', vm.business_type_label);
 
+    const countryPill = createCountryPill(vm);
+    if (countryPill !== null) {
+      appendFact(facts, '国内外区分', countryPill);
+    }
+
     if (vm.corporate_name !== null) {
       appendFact(facts, '公表名称', vm.corporate_name);
     }
@@ -1028,23 +1273,34 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     }
     appendFact(facts, '登録状態', vm.status_badge.label);
 
-    if (vm.registration_date !== null) {
-      const regSpan = document.createElement('span');
-      regSpan.className = 'tabular';
-      regSpan.textContent = vm.registration_date;
-      appendFact(facts, '登録年月日', regSpan);
-    }
-    if (vm.cancellation_date !== null) {
-      const cancelSpan = document.createElement('span');
-      cancelSpan.className = 'tabular';
-      cancelSpan.textContent = vm.cancellation_date;
-      appendFact(facts, '取消年月日', cancelSpan);
-    }
-    if (vm.expiration_date !== null) {
-      const expSpan = document.createElement('span');
-      expSpan.className = 'tabular';
-      expSpan.textContent = vm.expiration_date;
-      appendFact(facts, '失効年月日', expSpan);
+    if (vm.periods.length > 1) {
+      appendFact(
+        facts,
+        '登録期間履歴',
+        createPeriodTimelineElement(vm.periods, state.referenceDate),
+      );
+    } else {
+      const regDate = vm.periods[0]?.registration_date ?? vm.registration_date;
+      const cancelDate = vm.periods[0]?.cancellation_date ?? vm.cancellation_date;
+      const expireDate = vm.periods[0]?.expiration_date ?? vm.expiration_date;
+      if (regDate !== null) {
+        const regSpan = document.createElement('span');
+        regSpan.className = 'tabular';
+        regSpan.textContent = regDate;
+        appendFact(facts, '登録年月日', regSpan);
+      }
+      if (cancelDate !== null) {
+        const cancelSpan = document.createElement('span');
+        cancelSpan.className = 'tabular';
+        cancelSpan.textContent = cancelDate;
+        appendFact(facts, '取消年月日', cancelSpan);
+      }
+      if (expireDate !== null) {
+        const expSpan = document.createElement('span');
+        expSpan.className = 'tabular';
+        expSpan.textContent = expireDate;
+        appendFact(facts, '失効年月日', expSpan);
+      }
     }
     if (vm.reference_date_verdict !== null) {
       const verdictPill = createStatusPill(
@@ -1061,6 +1317,8 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       appendFact(facts, 'データ時点', asOfSpan);
     }
     card.appendChild(facts);
+
+    card.appendChild(createInvoiceHelpDisclosure('invoice'));
 
     if (
       state.referenceDate !== '' &&
@@ -1161,8 +1419,14 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
             renderCurrentState(true);
             const updatedVm = buildInvoiceCardViewModel(nextOutput);
             if (updatedVm) {
+              const extraMeta = [
+                updatedVm.country_label ? `国内外区分: ${updatedVm.country_label}` : '',
+                updatedVm.periods.length > 0 ? `登録期間数: ${updatedVm.periods.length}` : '',
+              ]
+                .filter(Boolean)
+                .join(', ');
               void syncModelContext(
-                `ユーザーがインボイス登録状態を基準日 (${nextRefDate || '指定なし'}) で再確認: ${updatedVm.registration_number} (${updatedVm.status_badge.label})`,
+                `ユーザーがインボイス登録状態を基準日 (${nextRefDate || '指定なし'}) で再確認: ${updatedVm.registration_number} (${updatedVm.status_badge.label}${extraMeta ? `, ${extraMeta}` : ''})`,
                 { verified_invoice_issuer: updatedVm, reference_date: nextRefDate || null },
               );
             }
@@ -1412,7 +1676,15 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
         });
         tdName.appendChild(selectBtn);
       } else {
-        tdName.textContent = item.name;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = item.name;
+        tdName.appendChild(nameSpan);
+      }
+      if (item.en_name !== null) {
+        const enSub = document.createElement('div');
+        enSub.className = 'en-sub';
+        enSub.textContent = item.en_name;
+        tdName.appendChild(enSub);
       }
 
       const tdLegalType = document.createElement('td');
@@ -1632,7 +1904,11 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     return box;
   }
 
-  function renderCurrentState(focusHeading: boolean): void {
+  function renderCurrentState(
+    focusHeading: boolean,
+    useViewTransition = false,
+    afterFinish?: () => void,
+  ): void {
     if (root === null || currentState === null) return;
     clearTimers();
     const nodes: Node[] = [];
@@ -1661,11 +1937,21 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     }
 
     nodes.push(mainView);
-    root.replaceChildren(...nodes);
-
-    if (focusHeading) {
-      const heading = mainView.querySelector<HTMLElement>('h1[tabindex="-1"]');
-      heading?.focus();
+    const updateDom = (): void => {
+      root.replaceChildren(...nodes);
+    };
+    const onComplete = (): void => {
+      if (focusHeading) {
+        const heading = mainView.querySelector<HTMLElement>('h1[tabindex="-1"]');
+        heading?.focus();
+      }
+      afterFinish?.();
+    };
+    if (useViewTransition) {
+      runWithViewTransition(updateDom, onComplete);
+    } else {
+      updateDom();
+      onComplete();
     }
   }
 
@@ -1772,11 +2058,21 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     if (hasReceivedResult) return;
     const args = params.arguments ?? {};
     if (typeof args['registration_number'] === 'string') {
-      renderLoadingSkeleton(`インボイス登録番号 ${args['registration_number']} を照会中...`);
+      const refDate =
+        typeof args['reference_date'] === 'string' && args['reference_date'].trim() !== ''
+          ? `（基準日: ${args['reference_date'].trim()}）`
+          : ' ';
+      renderLoadingSkeleton(
+        `インボイス登録番号 ${args['registration_number']}${refDate}を照会中...`,
+      );
     } else if (typeof args['corporate_number'] === 'string') {
       renderLoadingSkeleton(`法人番号 ${args['corporate_number']} を照会中...`);
     } else if (typeof args['name'] === 'string') {
-      renderLoadingSkeleton(`商号「${args['name']}」を検索準備中...`);
+      const pref =
+        typeof args['prefecture'] === 'string' && args['prefecture'].trim() !== ''
+          ? `（都道府県コード: ${args['prefecture'].trim()}）`
+          : '';
+      renderLoadingSkeleton(`商号「${args['name']}」${pref}を検索準備中...`);
     }
   });
 

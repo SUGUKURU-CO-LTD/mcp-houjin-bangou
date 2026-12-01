@@ -24,7 +24,7 @@ This document publishes the prompt injection and MCP threat defense design of `@
 - **`eslint.config.js` で `no-new-func`, `no-eval`, `no-implied-eval` を `error`** に設定。
 - **`initialize` で `listChanged: false` を返却**（`tools`, `resources`, `prompts` すべて `listChanged: false`）し、起動後にプリミティブ定義を変更しない。
 - **`tests/integration/mcp-contract-snapshot.test.ts`** により、`tools/list`・`prompts/list`・`resources/list` の完全一致スナップショットを CI でロック。
-- **`/.well-known/mcp.json` に Server Card（現行 `version: "1.1.4"`）を公開**し、提供プリミティブと安全対策メタデータを明示。
+- **`/.well-known/mcp.json` に Server Card（現行 `version: "1.2.0"`）を公開**し、提供プリミティブと安全対策メタデータを明示。
 
 ### 2. Tool Shadowing (Cross-Server)
 
@@ -112,3 +112,4 @@ This document publishes the prompt injection and MCP threat defense design of `@
 - 2026-11-30: v1.1.2（`_meta.ui.csp` の空配列キー省略、`OPTIONS /.well-known/openai-apps-challenge` CORS 対応、サンドボックス内クリップボード手動フォールバック反映）
 - 2026-11-30: v1.1.3（制御文字・不可視文字入力の `INVALID_INPUT` 拒否、`NtaClient` エラー応答からの `NTA_APPLICATION_ID` 秘匿、`IpRateLimiter` バケット上限によるメモリ有界化、`/.well-known/openai-apps-challenge` への `helmet` ヘッダ適用、UI クリップボード・非同期競合ガード強化）
 - 2026-11-30: v1.1.4（`Origin` 検証の RFC 6454 厳格化によるパス・ユーザー情報偽装拒否、Unicode Bidi 制御文字・不可視フィラー・改行入力サニタイズ、法人種別単独正規化修正、`completion/complete` 入力長・制御文字検証）
+- 2026-12-02: v1.2.0（Phase 1：登録英語表記・指定日／異動シグナル・全銀協カナ消込正規化・法人限定インボイス国内外区分 `country` 厳格ゲート＆複数登録期間 `periods` 出力、MCP Apps UI View Transitions / `popover` / `<details>` 拡張）

@@ -63,18 +63,19 @@ export function registerCompanyMasterRecordPrompt(
 会社名: ${parsed.company_name}${locationPart}
 
 【実行手順】
-1. normalize_company_name ツールに対象会社名を渡し、正規化商号（normalized_name）および検索最適化名（search_query_optimized）を取得
-2. search_corporate_by_name ツールに search_query_optimized（または normalized_name）を渡して検索（所在地の手がかりに都道府県が含まれる場合は、JIS X 0401 の2桁都道府県コード 01〜47 に変換して prefecture に指定）
-3. 検索結果から該当する法人の法人番号を特定し、lookup_corporate_by_number ツールで最新の公表情報（address_may_be_outdated や閉鎖時の successor_corporate_number を含む）を照会
-4. ホスト版またはDBモード利用時、適格請求書発行事業者の確認も必要な場合は T + 13桁法人番号を lookup_invoice_issuer ツールで1件照会
+1. normalize_company_name ツールに対象会社名を渡し、正規化商号（normalized_name）および検索最適化名（search_query_optimized）を取得（全銀協半角カナ略語「ｶ)」等にも対応）
+2. search_corporate_by_name ツールに search_query_optimized（または英語商号・カナ入力時は元の名称）を渡して検索（所在地の手がかりに都道府県が含まれる場合は、JIS X 0401 の2桁都道府県コード 01〜47 に変換して prefecture に指定）
+3. 検索結果から該当する法人の法人番号を特定し、lookup_corporate_by_number ツールで最新の公表情報（en_name・en_address・assignment_date・change_date・process_label・address_may_be_outdated・閉鎖時の successor_corporate_number を含む）を照会
+4. ホスト版またはDBモード利用時、適格請求書発行事業者の確認も必要な場合は T + 13桁法人番号を lookup_invoice_issuer ツールで1件照会（法人の場合は国内外区分 country および登録期間履歴 periods も確認可能）
 5. 以下の構成で取引先企業マスタレコードを提示:
    - 法人番号 (13桁)
-   - 商号又は名称 (公表された正式名称)
-   - 本店所在地 (都道府県・市区町村・丁目番地、および address_may_be_outdated が true の場合は住居表示等による相違可能性の注記)
+   - 商号又は名称 (公表された正式名称・フリガナ・英語表記 en_name)
+   - 本店所在地 (都道府県・市区町村・丁目番地、英語所在地 en_address、および address_may_be_outdated が true の場合は住居表示等による相違可能性の注記)
    - 法人種別 (株式会社、合同会社等)
+   - 指定年月日・直近の変更年月日および公表処理区分 (assignment_date / change_date / process_label)
    - 法人の状態 (active: 存続中 / closed: 閉鎖等)
    - 閉鎖日・閉鎖事由・承継先法人番号 (閉鎖法人の場合のみ)
-   - 適格請求書発行事業者ステータス (lookup_invoice_issuer を実行した場合のみ、事実のみ記載し税務判断は行わない)
+   - 適格請求書発行事業者ステータス (lookup_invoice_issuer を実行した場合のみ、国内外区分や登録期間履歴を含め事実のみ記載し税務判断は行わない)
    - データの時点 (ツールの出力に含まれる data_as_of)
 6. 末尾に必ずツールの出力に含まれる attribution（出典表示）をそのまま記載（標準出典文言: ${corporateAttribution}）
 

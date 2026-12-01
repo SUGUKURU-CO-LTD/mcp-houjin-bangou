@@ -49,6 +49,10 @@ describe('UI Fallback & Headless Client Tests (SLA2-328: UI非対応環境での
       datasetVersionId: 1,
       process: '01',
       name: 'スグクル株式会社',
+      enName: 'SUGUKURU CO., LTD.',
+      enPrefectureName: 'Kagoshima',
+      enCityName: 'Kirishima-shi',
+      enAddressOutside: null,
       kind: '301',
       prefectureCode: '46',
       cityCode: '218',
@@ -57,7 +61,9 @@ describe('UI Fallback & Headless Client Tests (SLA2-328: UI非対応環境での
       streetNumber: '国分中央１丁目２−３２',
       addressOutside: null,
       postCode: '8994332',
+      assignmentDate: '2018-04-02',
       updateDate: '2026-07-15',
+      changeDate: '2026-07-01',
       closeDate: null,
       closeCause: null,
       successorCorporateNumber: null,
@@ -176,6 +182,54 @@ describe('UI Fallback & Headless Client Tests (SLA2-328: UI非対応環境での
       addressCity: '千代田区',
       addressDetail: '大手町１丁目',
       headOfficeAddress: '東京都千代田区大手町１丁目',
+      declaredAddress: null,
+      domesticOfficeAddress: null,
+    },
+    {
+      registrationNumber: 'T4000000000004',
+      sequenceNumber: 1,
+      datasetVersionId: 1,
+      process: '04',
+      correct: '0',
+      kind: '2',
+      country: '2', // 特定国外事業者
+      latest: '0',
+      registrationDate: '2023-10-01',
+      updateDate: '2024-07-01',
+      disposeDate: null,
+      expireDate: null,
+      cancelDate: '2024-06-30',
+      legalName: 'グローバル特定国外株式会社',
+      tradeName: null,
+      kana: 'グロ－バルトクテイコクガイカブシキガイシャ',
+      addressPrefecture: null,
+      addressCity: null,
+      addressDetail: null,
+      headOfficeAddress: '国外本店所在地',
+      declaredAddress: null,
+      domesticOfficeAddress: null,
+    },
+    {
+      registrationNumber: 'T4000000000004',
+      sequenceNumber: 2,
+      datasetVersionId: 1,
+      process: '01',
+      correct: '0',
+      kind: '2',
+      country: '2', // 特定国外事業者
+      latest: '1',
+      registrationDate: '2025-01-01',
+      updateDate: '2025-01-10',
+      disposeDate: null,
+      expireDate: null,
+      cancelDate: null,
+      legalName: 'グローバル特定国外株式会社',
+      tradeName: null,
+      kana: 'グロ－バルトクテイコクガイカブシキガイシャ',
+      addressPrefecture: null,
+      addressCity: null,
+      addressDetail: null,
+      headOfficeAddress: '国外本店所在地',
       declaredAddress: null,
       domesticOfficeAddress: null,
     },
@@ -580,12 +634,40 @@ describe('UI Fallback & Headless Client Tests (SLA2-328: UI非対応環境での
       expect(text).toContain('適格請求書発行事業者として登録されています');
       expect(text).not.toContain('個人事業者ダミー氏名');
       expect(text).not.toContain('世田谷区');
+      expect(text).not.toContain('国内外区分');
 
       const sc = result.structuredContent as Record<string, unknown>;
       expect(sc.business_type).toBe('individual');
       expect(sc.corporate_name).toBeNull();
       expect(sc.location).toBeNull();
+      expect(sc.country).toBeNull();
       expect(sc.status).toBe('registered');
+    });
+
+    it('特定国外事業者・複数登録期間履歴: 国内外区分・登録期間履歴がテキストとJSONの双方で伝達されること', async () => {
+      const { client } = await setupHeadlessClient();
+
+      const result = await client.callTool({
+        name: 'lookup_invoice_issuer',
+        arguments: {
+          registration_number: 'T4000000000004',
+          reference_date: '2025-06-01',
+        },
+      });
+
+      expect(result.isError).toBeFalsy();
+      const text = (result.content as Array<{ type: string; text: string }>)[0]?.text ?? '';
+      expect(text).toContain('国内外区分: 特定国外事業者');
+      expect(text).toContain('登録期間履歴: 2023-10-01〜2024-06-30（取消） / 2025-01-01〜継続中');
+      expect(text).toContain('基準日（2025-06-01）時点で有効な登録事業者でした');
+
+      const sc = result.structuredContent as Record<string, unknown>;
+      expect(sc.country).toBe('specified_foreign');
+      expect(sc.periods).toEqual([
+        { registration_date: '2023-10-01', cancellation_date: '2024-06-30', expiration_date: null },
+        { registration_date: '2025-01-01', cancellation_date: null, expiration_date: null },
+      ]);
+      expect(sc.was_registered_on_reference_date).toBe(true);
     });
 
     it('取消・失効事業者: 取り消されている旨が正確に反映され、失効状態が把握できること', async () => {
@@ -673,11 +755,21 @@ describe('UI Fallback & Headless Client Tests (SLA2-328: UI非対応環境での
         name: 'lookup_corporate_by_number',
         arguments: { corporate_number: '9340001026142' },
       });
+      const lookupText =
+        (lookupRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '';
+      expect(lookupText).toContain('英語表記: SUGUKURU CO., LTD.');
+      expect(lookupText).toContain('指定年月日: 2018-04-02');
       const lookupSc = lookupRes.structuredContent as LookupCorporateOutput;
       const cardVm = buildCorporateCardViewModel(lookupSc);
       expect(cardVm).not.toBeNull();
       expect(cardVm?.corporate_number).toBe('9340001026142');
       expect(cardVm?.post_code_display).toBe('899-4332');
+      expect(cardVm?.en_name).toBe('SUGUKURU CO., LTD.');
+      expect(cardVm?.en_address).toBe('Kirishima-shi, Kagoshima');
+      expect(cardVm?.assignment_date).toBe('2018-04-02');
+      expect(cardVm?.change_date).toBe('2026-07-01');
+      expect(cardVm?.process_code).toBe('01');
+      expect(cardVm?.process_label).toBe('新規');
       expect(cardVm?.attribution).toBe(lookupSc.attribution);
 
       const searchRes = await client.callTool({
@@ -687,17 +779,21 @@ describe('UI Fallback & Headless Client Tests (SLA2-328: UI非対応環境での
       const searchSc = searchRes.structuredContent as SearchCorporateOutput;
       const searchVm = buildSearchResultsViewModel(searchSc);
       expect(searchVm.results.length).toBeGreaterThan(0);
+      expect(searchVm.results[0]?.en_name).toBe('SUGUKURU CO., LTD.');
       expect(searchVm.attribution).toBe(searchSc.attribution);
 
       const invoiceRes = await client.callTool({
         name: 'lookup_invoice_issuer',
-        arguments: { registration_number: 'T9340001026142', reference_date: '2024-01-01' },
+        arguments: { registration_number: 'T4000000000004', reference_date: '2025-06-01' },
       });
       const invoiceSc = invoiceRes.structuredContent as LookupInvoiceOutput;
       const invoiceVm = buildInvoiceCardViewModel(invoiceSc);
       expect(invoiceVm).not.toBeNull();
-      expect(invoiceVm?.registration_number).toBe('T9340001026142');
-      expect(invoiceVm?.derived_corporate_number).toBe('9340001026142');
+      expect(invoiceVm?.registration_number).toBe('T4000000000004');
+      expect(invoiceVm?.derived_corporate_number).toBe('4000000000004');
+      expect(invoiceVm?.country).toBe('specified_foreign');
+      expect(invoiceVm?.country_label).toBe('特定国外事業者');
+      expect(invoiceVm?.periods).toHaveLength(2);
       expect(invoiceVm?.attribution).toBe(invoiceSc.attribution);
       expect(invoiceVm?.tax_disclaimer).toBe(invoiceSc.tax_disclaimer);
     });

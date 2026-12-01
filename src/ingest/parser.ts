@@ -235,7 +235,7 @@ export function parseInvoiceCsvLine(line: string): ParseCsvResult<InvoiceCsvRow>
     return { ok: false, errorColumn: 'expire_date' };
   }
 
-  // 人格区分が '2'（法人（人格のない社団等を含む））のときのみ名称・所在地・カナを保持する。
+  // 人格区分が '2'（法人（人格のない社団等を含む））のときのみ名称・所在地・カナ・国内外区分を保持する。
   // '1'（個人）および区分不明（kind==='' や !isInvoiceKindCode(kind)）の行は保持しない。
   const isCorporationOrAssociation = isInvoiceKindCode(kind) && kind === '2';
 
@@ -248,7 +248,7 @@ export function parseInvoiceCsvLine(line: string): ParseCsvResult<InvoiceCsvRow>
       process,
       correct,
       kind,
-      country,
+      country: isCorporationOrAssociation ? country : undefined,
       latest,
       registrationDate,
       updateDate,

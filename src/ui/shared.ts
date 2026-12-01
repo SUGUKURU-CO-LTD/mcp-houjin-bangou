@@ -30,10 +30,16 @@ export interface CorporationRecord {
   corporate_number: string;
   name: string;
   name_kana: string | null;
+  en_name?: string | null;
+  en_address?: string | null;
   legal_type: string;
   location: string;
   post_code: string | null;
+  assignment_date?: string | null;
   update_date: string;
+  change_date?: string | null;
+  process_code?: string | null;
+  process_label?: string | null;
   status: 'active' | 'closed';
   close_date: string | null;
   close_cause: string | null;
@@ -44,6 +50,7 @@ export interface CorporationRecord {
 export interface SearchResultRecord {
   corporate_number: string;
   name: string;
+  en_name?: string | null;
   legal_type: string;
   location: string;
   update_date: string;
@@ -69,15 +76,24 @@ export interface SearchCorporateOutput {
 
 export type InvoiceRegistrationStatus = 'registered' | 'cancelled' | 'expired' | 'not_found';
 export type InvoiceBusinessType = 'corporation' | 'individual' | 'other' | 'unknown';
+export type InvoiceCountryCategory = 'domestic' | 'specified_foreign' | 'other_foreign';
+
+export interface InvoiceRegistrationPeriod {
+  registration_date: string;
+  cancellation_date: string | null;
+  expiration_date: string | null;
+}
 
 export interface LookupInvoiceOutput {
   registration_number?: string;
   status?: InvoiceRegistrationStatus;
   business_type?: InvoiceBusinessType;
   entity_type?: InvoiceBusinessType;
+  country?: InvoiceCountryCategory | null;
   registration_date?: string | null;
   cancellation_date?: string | null;
   expiration_date?: string | null;
+  periods?: InvoiceRegistrationPeriod[];
   corporate_name?: string | null;
   location?: string | null;
   was_registered_on_reference_date?: boolean | null;
@@ -104,11 +120,17 @@ export interface CorporateCardViewModel {
   name: string;
   name_kana: string | null;
   name_kana_display: string;
+  en_name: string | null;
+  en_address: string | null;
   legal_type: string;
   location: string;
   post_code: string | null;
   post_code_display: string;
+  assignment_date: string | null;
   update_date: string;
+  change_date: string | null;
+  process_code: string | null;
+  process_label: string | null;
   status: 'active' | 'closed';
   status_badge: StatusBadgeViewModel;
   close_date: string | null;
@@ -128,11 +150,14 @@ export interface InvoiceCardViewModel {
   business_type: InvoiceBusinessType;
   entity_type: InvoiceBusinessType;
   business_type_label: string;
+  country: InvoiceCountryCategory | null;
+  country_label: string | null;
   corporate_name: string | null;
   location: string | null;
   registration_date: string | null;
   cancellation_date: string | null;
   expiration_date: string | null;
+  periods: InvoiceRegistrationPeriod[];
   was_registered_on_reference_date: boolean | null;
   reference_date_verdict: {
     valid: boolean;
@@ -152,6 +177,7 @@ export interface InvoiceCardViewModel {
 export interface SearchResultRowViewModel {
   corporate_number: string;
   name: string;
+  en_name: string | null;
   legal_type: string;
   location: string;
   update_date: string;
@@ -370,6 +396,15 @@ export function buildCorporateMasterCopyText(
   if (vm.data_as_of !== null) {
     lines.push(`データ時点\t${vm.data_as_of}`);
   }
+  if (vm.en_name !== null) {
+    lines.push(`英語商号\t${vm.en_name}`);
+  }
+  if (vm.en_address !== null) {
+    lines.push(`英語所在地\t${vm.en_address}`);
+  }
+  if (vm.assignment_date !== null) {
+    lines.push(`指定年月日\t${vm.assignment_date}`);
+  }
   return lines.join('\n');
 }
 
@@ -548,10 +583,16 @@ export function buildCorporateCardViewModel(
           corporate_number: fallbackFromResults.corporate_number,
           name: fallbackFromResults.name,
           name_kana: null,
+          en_name: fallbackFromResults.en_name ?? null,
+          en_address: null,
           legal_type: fallbackFromResults.legal_type,
           location: fallbackFromResults.location,
           post_code: null,
+          assignment_date: null,
           update_date: fallbackFromResults.update_date,
+          change_date: null,
+          process_code: null,
+          process_label: null,
           status: fallbackFromResults.status,
           close_date: null,
           close_cause: null,
@@ -567,7 +608,13 @@ export function buildCorporateCardViewModel(
   const isOutdated = corp.address_may_be_outdated === true;
   const normalizedStatus: 'active' | 'closed' = corp.status === 'closed' ? 'closed' : 'active';
   const nameKana = corp.name_kana && corp.name_kana.trim() !== '' ? corp.name_kana : null;
+  const enName = nonEmptyOrNull(corp.en_name);
+  const enAddress = nonEmptyOrNull(corp.en_address);
   const postCode = corp.post_code && corp.post_code.trim() !== '' ? corp.post_code : null;
+  const assignmentDate = nonEmptyOrNull(corp.assignment_date);
+  const changeDate = nonEmptyOrNull(corp.change_date);
+  const processCode = nonEmptyOrNull(corp.process_code);
+  const processLabelVal = nonEmptyOrNull(corp.process_label);
   const closeDate = nonEmptyOrNull(corp.close_date);
   const closeCause = nonEmptyOrNull(corp.close_cause);
   const successorNumber = nonEmptyOrNull(corp.successor_corporate_number);
@@ -577,11 +624,17 @@ export function buildCorporateCardViewModel(
     name: corp.name,
     name_kana: nameKana,
     name_kana_display: nameKana ?? '未登録',
+    en_name: enName,
+    en_address: enAddress,
     legal_type: corp.legal_type,
     location: corp.location,
     post_code: postCode,
     post_code_display: formatPostalCodeDisplay(postCode),
+    assignment_date: assignmentDate,
     update_date: corp.update_date,
+    change_date: changeDate,
+    process_code: processCode,
+    process_label: processLabelVal,
     status: normalizedStatus,
     status_badge: statusBadge(normalizedStatus),
     close_date: closeDate,
@@ -604,6 +657,37 @@ const BUSINESS_TYPE_LABELS: Record<InvoiceBusinessType, string> = {
   other: '人格のない社団等',
   unknown: '不明',
 };
+
+const COUNTRY_CATEGORY_LABELS: Record<InvoiceCountryCategory, string> = {
+  domestic: '国内事業者',
+  specified_foreign: '特定国外事業者',
+  other_foreign: '特定国外事業者以外の国外事業者',
+};
+
+function normalizeInvoiceCountry(value: unknown): InvoiceCountryCategory | null {
+  if (value === 'domestic' || value === 'specified_foreign' || value === 'other_foreign') {
+    return value;
+  }
+  return null;
+}
+
+function normalizeInvoicePeriods(rawPeriods: unknown): InvoiceRegistrationPeriod[] {
+  if (!Array.isArray(rawPeriods)) return [];
+  const normalized: InvoiceRegistrationPeriod[] = [];
+  for (const item of rawPeriods) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const regDate = nonEmptyOrNull(rec['registration_date']);
+    if (regDate === null) continue;
+    normalized.push({
+      registration_date: regDate,
+      cancellation_date: nonEmptyOrNull(rec['cancellation_date']),
+      expiration_date: nonEmptyOrNull(rec['expiration_date']),
+    });
+  }
+  normalized.sort((a, b) => a.registration_date.localeCompare(b.registration_date));
+  return normalized;
+}
 
 function normalizeInvoiceStatus(value: unknown): InvoiceRegistrationStatus {
   if (
@@ -631,7 +715,7 @@ function normalizeBusinessType(value: unknown): InvoiceBusinessType {
 
 /**
  * lookup_invoice_issuer の出力から Invoice Card 表示用の ViewModel を構築する。
- * 個人事業者 (individual) の場合は防衛的に corporate_name / location を必ず null とする。
+ * 個人事業者 (individual) や区分不明 (unknown) の場合は防衛的に corporate_name / location / country を必ず null とする。
  */
 export function buildInvoiceCardViewModel(
   raw: LookupInvoiceOutput | Record<string, unknown> | null | undefined,
@@ -644,12 +728,18 @@ export function buildInvoiceCardViewModel(
   const status = normalizeInvoiceStatus(rec.status);
   const entityType = normalizeBusinessType(rec.business_type ?? rec.entity_type);
   const isIndividual = entityType === 'individual';
+  // 厳格な許可リスト: corporation / other かつ status !== 'not_found' のみ名称・所在地・国内外区分を許可
+  const canExposeIdentity =
+    (entityType === 'corporation' || entityType === 'other') && status !== 'not_found';
+  const country = canExposeIdentity ? normalizeInvoiceCountry(rec.country) : null;
+  const countryLabel = country !== null ? COUNTRY_CATEGORY_LABELS[country] : null;
 
-  const corporateName = isIndividual ? null : nonEmptyOrNull(rec.corporate_name);
-  const location = isIndividual ? null : nonEmptyOrNull(rec.location);
+  const corporateName = canExposeIdentity ? nonEmptyOrNull(rec.corporate_name) : null;
+  const location = canExposeIdentity ? nonEmptyOrNull(rec.location) : null;
   const registrationDate = nonEmptyOrNull(rec.registration_date);
   const cancellationDate = nonEmptyOrNull(rec.cancellation_date);
   const expirationDate = nonEmptyOrNull(rec.expiration_date);
+  const periods = normalizeInvoicePeriods(rec.periods);
 
   const wasRegistered =
     typeof rec.was_registered_on_reference_date === 'boolean'
@@ -683,11 +773,14 @@ export function buildInvoiceCardViewModel(
     business_type: entityType,
     entity_type: entityType,
     business_type_label: BUSINESS_TYPE_LABELS[entityType],
+    country,
+    country_label: countryLabel,
     corporate_name: corporateName,
     location,
     registration_date: registrationDate,
     cancellation_date: cancellationDate,
     expiration_date: expirationDate,
+    periods,
     was_registered_on_reference_date: wasRegistered,
     reference_date_verdict: verdict,
     derived_corporate_number: derivedCorporateNumber,
@@ -717,6 +810,7 @@ export function buildSearchResultsViewModel(
     return {
       corporate_number: item.corporate_number,
       name: item.name,
+      en_name: nonEmptyOrNull(item.en_name),
       legal_type: item.legal_type,
       location: item.location,
       update_date: item.update_date,

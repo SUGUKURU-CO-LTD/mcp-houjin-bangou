@@ -197,9 +197,13 @@ describe('lookup_invoice_issuer tool unit tests', () => {
         registration_number: 'T9340001026142',
         status: 'registered',
         business_type: 'corporation',
+        country: 'domestic',
         registration_date: '2023-10-01',
         cancellation_date: null,
         expiration_date: null,
+        periods: [
+          { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+        ],
         corporate_name: 'スグクル株式会社',
         location: '鹿児島県霧島市国分中央一丁目２−３２',
         was_registered_on_reference_date: null,
@@ -253,9 +257,13 @@ describe('lookup_invoice_issuer tool unit tests', () => {
         registration_number: 'T9340001026142',
         status: 'registered',
         business_type: 'corporation',
+        country: 'domestic',
         registration_date: '2023-10-01',
         cancellation_date: null,
         expiration_date: null,
+        periods: [
+          { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+        ],
         corporate_name: 'スグクル株式会社',
         location: '鹿児島県霧島市国分中央一丁目２−３２',
         was_registered_on_reference_date: true,
@@ -289,9 +297,13 @@ describe('lookup_invoice_issuer tool unit tests', () => {
         registration_number: 'T9340001026142',
         status: 'registered',
         business_type: 'corporation',
+        country: 'domestic',
         registration_date: '2023-10-01',
         cancellation_date: null,
         expiration_date: null,
+        periods: [
+          { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+        ],
         corporate_name: 'スグクル株式会社',
         location: '鹿児島県霧島市国分中央一丁目２−３２',
         was_registered_on_reference_date: true,
@@ -326,9 +338,13 @@ describe('lookup_invoice_issuer tool unit tests', () => {
         registration_number: 'T1111111111111',
         status: 'registered',
         business_type: 'individual',
+        country: null,
         registration_date: '2023-10-01',
         cancellation_date: null,
         expiration_date: null,
+        periods: [
+          { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+        ],
         corporate_name: null,
         location: null,
         was_registered_on_reference_date: null,
@@ -380,9 +396,13 @@ describe('lookup_invoice_issuer tool unit tests', () => {
           registration_number: solePropNumber,
           status: 'registered',
           business_type: 'individual',
+          country: null,
           registration_date: '2023-10-01',
           cancellation_date: null,
           expiration_date: null,
+          periods: [
+            { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+          ],
           corporate_name: null,
           location: null,
           was_registered_on_reference_date: true,
@@ -429,9 +449,17 @@ describe('lookup_invoice_issuer tool unit tests', () => {
         registration_number: 'T2222222222222',
         status: 'cancelled',
         business_type: 'corporation',
+        country: 'domestic',
         registration_date: '2023-10-01',
         cancellation_date: '2024-03-31',
         expiration_date: null,
+        periods: [
+          {
+            registration_date: '2023-10-01',
+            cancellation_date: '2024-03-31',
+            expiration_date: null,
+          },
+        ],
         corporate_name: '取消済企業株式会社',
         location: '東京都千代田区',
         was_registered_on_reference_date: false,
@@ -473,9 +501,17 @@ describe('lookup_invoice_issuer tool unit tests', () => {
         registration_number: 'T3333333333333',
         status: 'expired',
         business_type: 'corporation',
+        country: 'domestic',
         registration_date: '2023-10-01',
         cancellation_date: null,
         expiration_date: '2024-06-30',
+        periods: [
+          {
+            registration_date: '2023-10-01',
+            cancellation_date: null,
+            expiration_date: '2024-06-30',
+          },
+        ],
         corporate_name: '失効企業株式会社',
         location: '東京都港区',
         was_registered_on_reference_date: null,
@@ -510,9 +546,13 @@ describe('lookup_invoice_issuer tool unit tests', () => {
         registration_number: 'T6000000000005',
         status: 'registered',
         business_type: 'unknown',
+        country: null,
         registration_date: '2023-10-01',
         cancellation_date: null,
         expiration_date: null,
+        periods: [
+          { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+        ],
         corporate_name: null,
         location: null,
         was_registered_on_reference_date: null,
@@ -550,9 +590,11 @@ describe('lookup_invoice_issuer tool unit tests', () => {
         registration_number: 'T9999999999999',
         status: 'not_found',
         business_type: 'unknown',
+        country: null,
         registration_date: null,
         cancellation_date: null,
         expiration_date: null,
+        periods: [],
         corporate_name: null,
         location: null,
         was_registered_on_reference_date: null,
@@ -579,13 +621,111 @@ describe('lookup_invoice_issuer tool unit tests', () => {
       const sc = result.structuredContent as Record<string, unknown>;
       expect(sc.status).toBe('not_found');
       expect(sc.business_type).toBe('unknown');
+      expect(sc.country).toBeNull();
+      expect(sc.periods).toEqual([]);
       expect(sc.was_registered_on_reference_date).toBeNull();
 
       const summaryText = (result.content as Array<{ text: string }>)[0]?.text;
       expect(summaryText).toContain('該当する公表データは見つかりませんでした');
       expect(summaryText).toContain('未登録であることを確定するものではありません');
       expect(summaryText).not.toContain('基準日');
+      expect(summaryText).not.toContain('国内外区分');
       expect(summaryText).toContain(INVOICE_TAX_DISCLAIMER);
+    });
+
+    it('特定国外事業者 (specified_foreign) および複数登録期間 (periods) を客観事実として出力し、税務判断を含めないこと', async () => {
+      const mockResult: LookupInvoiceIssuerResult = {
+        registration_number: 'T9340001026142',
+        status: 'registered',
+        business_type: 'corporation',
+        country: 'specified_foreign',
+        registration_date: '2025-04-01',
+        cancellation_date: null,
+        expiration_date: null,
+        periods: [
+          {
+            registration_date: '2023-10-01',
+            cancellation_date: '2024-03-31',
+            expiration_date: null,
+          },
+          {
+            registration_date: '2025-04-01',
+            cancellation_date: null,
+            expiration_date: null,
+          },
+        ],
+        corporate_name: 'Foreign Platform Corp.',
+        location: '100 Market St, San Francisco, CA',
+        was_registered_on_reference_date: true,
+        data_as_of: '2026-10-01',
+        attribution: NTA_INVOICE_HOST_ATTRIBUTION,
+        tax_disclaimer: INVOICE_TAX_DISCLAIMER,
+      };
+
+      const mockProvider: DbInvoiceDataProvider = {
+        mode: 'db',
+        lookupByRegistrationNumber: vi.fn().mockResolvedValue(Result.ok(mockResult)),
+      } as unknown as DbInvoiceDataProvider;
+
+      const client = await createTestClient({ invoiceDbProvider: mockProvider });
+      const result = await client.callTool({
+        name: 'lookup_invoice_issuer',
+        arguments: {
+          registration_number: 'T9340001026142',
+          reference_date: '2025-05-01',
+        },
+      });
+
+      expect(result.isError).toBeFalsy();
+      const sc = result.structuredContent as Record<string, unknown>;
+      expect(sc.country).toBe('specified_foreign');
+      expect(sc.periods).toEqual(mockResult.periods);
+
+      const summaryText = (result.content as Array<{ text: string }>)[0]?.text ?? '';
+      expect(summaryText).toContain('国内外区分: 特定国外事業者');
+      expect(summaryText).toContain(
+        '登録期間履歴: 2023-10-01〜2024-03-31（取消） / 2025-04-01〜継続中',
+      );
+      expect(summaryText).toContain(INVOICE_TAX_DISCLAIMER);
+    });
+
+    it('個人事業者 (individual): 仮にプロバイダーが country を返してもツール層で country === null に強制し国内外区分を表示しないこと', async () => {
+      const leakedMock = {
+        registration_number: 'T1111111111111',
+        status: 'registered' as const,
+        business_type: 'individual' as const,
+        country: 'domestic' as const,
+        registration_date: '2023-10-01',
+        cancellation_date: null,
+        expiration_date: null,
+        periods: [
+          { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+        ],
+        corporate_name: null,
+        location: null,
+        was_registered_on_reference_date: null,
+        data_as_of: '2026-10-01',
+        attribution: NTA_INVOICE_HOST_ATTRIBUTION,
+        tax_disclaimer: INVOICE_TAX_DISCLAIMER,
+      };
+
+      const mockProvider: DbInvoiceDataProvider = {
+        mode: 'db',
+        lookupByRegistrationNumber: vi.fn().mockResolvedValue(Result.ok(leakedMock)),
+      } as unknown as DbInvoiceDataProvider;
+
+      const client = await createTestClient({ invoiceDbProvider: mockProvider });
+      const result = await client.callTool({
+        name: 'lookup_invoice_issuer',
+        arguments: { registration_number: 'T1111111111111' },
+      });
+
+      expect(result.isError).toBeFalsy();
+      const sc = result.structuredContent as Record<string, unknown>;
+      expect(sc.country).toBeNull();
+
+      const summaryText = (result.content as Array<{ text: string }>)[0]?.text ?? '';
+      expect(summaryText).not.toContain('国内外区分');
     });
   });
 

@@ -87,6 +87,18 @@ export const corporateNumbers = pgTable(
     index('idx_corporate_numbers_name_trgm').using('gin', sql`${table.name} gin_trgm_ops`),
     index('idx_corporate_numbers_prefecture').on(table.prefectureCode),
     index('idx_corporate_numbers_version').on(table.datasetVersionId),
+    index('idx_corporate_numbers_en_name_trgm')
+      .using('gin', sql`${table.enName} gin_trgm_ops`)
+      .where(sql`${table.enName} IS NOT NULL`),
+    index('idx_corporate_numbers_furigana')
+      .on(table.furigana)
+      .where(sql`${table.furigana} IS NOT NULL`),
+    index('idx_corporate_numbers_furigana_pattern')
+      .using('btree', sql`${table.furigana} text_pattern_ops`)
+      .where(sql`${table.furigana} IS NOT NULL`),
+    index('idx_corporate_numbers_furigana_trgm')
+      .using('gin', sql`${table.furigana} gin_trgm_ops`)
+      .where(sql`${table.furigana} IS NOT NULL`),
   ],
 );
 

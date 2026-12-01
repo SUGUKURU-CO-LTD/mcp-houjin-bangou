@@ -3,7 +3,7 @@
   "name": "jp.co.sugu-kuru/mcp-houjin-bangou",
   "title": "Japan Corporate Number & Invoice Check",
   "description": "Japan Corporate Number (法人番号) & Qualified Invoice (インボイス / T-number) lookup for KYB & accounting.",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou",
     "source": "github"
@@ -26,7 +26,7 @@
     {
       "registryType": "npm",
       "identifier": "@sugukuru/mcp-houjin-bangou",
-      "version": "1.1.4",
+      "version": "1.2.0",
       "transport": {
         "type": "streamable-http",
         "url": "http://127.0.0.1:3001/mcp"

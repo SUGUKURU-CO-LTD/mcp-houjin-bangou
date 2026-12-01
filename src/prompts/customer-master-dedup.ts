@@ -63,17 +63,18 @@ export function registerCustomerMasterDedupPrompt(
 会社名: ${parsed.target_company_name}${addressPart}
 
 【実行手順】
-1. normalize_company_name ツールに対象会社名を渡し、正規化商号（normalized_name）と検索最適化名（search_query_optimized）を取得
-2. search_corporate_by_name ツールに search_query_optimized を渡して検索（照合用住所から都道府県が特定できる場合は、JIS X 0401 の2桁コード 01〜47 を prefecture に指定）
-3. 候補法人の lookup_corporate_by_number ツールで公表情報を取得し、照合用住所や商号と照らし合わせて同定（address_may_be_outdated が true の場合は住居表示実施による住所表記差の可能性を考慮し、閉鎖法人の場合は successor_corporate_number による承継先の有無も確認）
-4. ホスト版またはDBモード利用時、必要に応じて lookup_invoice_issuer（T + 13桁法人番号）で適格請求書発行事業者の公表状態も1件確認
+1. normalize_company_name ツールに対象会社名を渡し、正規化商号（normalized_name）と検索最適化名（search_query_optimized）を取得（全銀協半角カナ略語「ｶ)」等にも対応）
+2. search_corporate_by_name ツールに search_query_optimized（英語表記・全銀協カナ入力時は元の検索語も活用）を渡して検索（照合用住所から都道府県が特定できる場合は、JIS X 0401 の2桁コード 01〜47 を prefecture に指定）
+3. 候補法人の lookup_corporate_by_number ツールで公表情報を取得し、照合用住所や商号・英語表記（en_name）・フリガナと照らし合わせて同定（address_may_be_outdated が true の場合は住居表示実施による住所表記差の可能性を考慮し、assignment_date / change_date / process_label や、閉鎖法人の場合は successor_corporate_number による承継先の有無も確認）
+4. ホスト版またはDBモード利用時、必要に応じて lookup_invoice_issuer（T + 13桁法人番号）で適格請求書発行事業者の公表状態（国内外区分 country や登録期間履歴 periods を含む）も1件確認
 5. 以下の構成で照合結果を出力:
    - 照合判定 (特定完了 / 候補複数・要確認 / 該当なし)
    - 法人番号 (13桁)
-   - 公表正式名称 (国税庁公表商号)
+   - 公表正式名称 (国税庁公表商号・英語表記 en_name)
    - 本店所在地 (address_may_be_outdated の注記を含む)
+   - 指定年月日・直近の変更年月日・公表処理区分 (assignment_date / change_date / process_label)
    - 法人の状態 (active: 存続中 / closed: 閉鎖等、閉鎖時は承継先法人番号の有無)
-   - 表記ゆれの差分（略称展開、旧字体・新字体の差異、住所表記の変更等の指摘）
+   - 表記ゆれの差分（略称展開、全銀協カナ略語、英語表記、旧字体・新字体の差異、住所表記の変更等の指摘）
    - データの時点 (ツールの出力に含まれる data_as_of)
 6. 末尾に必ずツールの出力に含まれる attribution（出典表示）をそのまま記載（標準出典文言: ${corporateAttribution}）
 

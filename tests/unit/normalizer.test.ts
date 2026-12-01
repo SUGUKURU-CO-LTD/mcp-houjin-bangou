@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  decodeZenginKana,
   extractCorporateKindDetails,
   hiraganaToKatakana,
   normalizeCompanyName,
@@ -336,5 +337,147 @@ describe('normalizeCompanyName - 境界値', () => {
       position: 'mae_kabu',
       invertible: false,
     });
+  });
+});
+
+describe('decodeZenginKana & Rule 9: 全銀協カナ略語デコード', () => {
+  it.each([
+    ['ｶ)ｽｸﾞｸﾙ', '株式会社', 'カブシキガイシャ', 'スグクル', 'mae_kabu', true],
+    ['(ｶ)ｽｸﾞｸﾙ', '株式会社', 'カブシキガイシャ', 'スグクル', 'mae_kabu', true],
+    ['ｶ） ｽｸﾞｸﾙ', '株式会社', 'カブシキガイシャ', 'スグクル', 'mae_kabu', true],
+    ['カ)スグクル', '株式会社', 'カブシキガイシャ', 'スグクル', 'mae_kabu', true],
+    ['(カ)スグクル', '株式会社', 'カブシキガイシャ', 'スグクル', 'mae_kabu', true],
+    ['ｽｸﾞｸﾙ(ｶ)', '株式会社', 'カブシキガイシャ', 'スグクル', 'ato_kabu', true],
+    ['ｽｸﾞｸﾙ(ｶ', '株式会社', 'カブシキガイシャ', 'スグクル', 'ato_kabu', true],
+    ['ｽｸﾞｸﾙ ｶ)', '株式会社', 'カブシキガイシャ', 'スグクル', 'ato_kabu', true],
+    ['ﾕ)ﾊﾟﾅｿﾆｯｸ', '有限会社', 'ユウゲンガイシャ', 'パナソニック', 'mae_kabu', true],
+    ['ﾊﾟﾅｿﾆｯｸ(ﾕ', '有限会社', 'ユウゲンガイシャ', 'パナソニック', 'ato_kabu', true],
+    ['ﾄﾞ)ｽｸﾞｸﾙ', '合同会社', 'ゴウドウガイシャ', 'スグクル', 'mae_kabu', true],
+    ['ｺﾞ)ｽｸﾞｸﾙ', '合同会社', 'ゴウドウガイシャ', 'スグクル', 'mae_kabu', true],
+    ['ｽｸﾞｸﾙ(ﾄﾞ)', '合同会社', 'ゴウドウガイシャ', 'スグクル', 'ato_kabu', true],
+    ['ｽｸﾞｸﾙ(ｺﾞ', '合同会社', 'ゴウドウガイシャ', 'スグクル', 'ato_kabu', true],
+    ['ｼ)ｽｸﾞｸﾙ', '合資会社', 'ゴウシガイシャ', 'スグクル', 'mae_kabu', true],
+    ['ﾒ)ｽｸﾞｸﾙ', '合名会社', 'ゴウメイガイシャ', 'スグクル', 'mae_kabu', true],
+    ['ｿ)ﾆｯﾎﾟﾝ', '相互会社', 'ソウゴガイシャ', 'ニッポン', 'mae_kabu', true],
+    ['ｲ)ｱｲﾜｶｲ', '医療法人', 'イリョウホウジン', 'アイワカイ', 'mae_kabu', false],
+    ['ｼﾔ)ﾆﾎﾝ', '社団法人', 'シャダンホウジン', 'ニホン', 'mae_kabu', false],
+    ['ｼｬ)ﾆﾎﾝ', '社団法人', 'シャダンホウジン', 'ニホン', 'mae_kabu', false],
+    ['ｻﾞ)ﾆﾎﾝ', '財団法人', 'ザイダンホウジン', 'ニホン', 'mae_kabu', false],
+    ['ｶﾞｸ)ｽｸﾞｸﾙ', '学校法人', 'ガッコウホウジン', 'スグクル', 'mae_kabu', false],
+    ['ﾌｸ)ｱｲｱｲ', '社会福祉法人', 'シャカイフクシホウジン', 'アイアイ', 'mae_kabu', false],
+    [
+      'ﾄｸ)ﾜﾝﾋﾟｰｽ',
+      '特定非営利活動法人',
+      'トクテイヒエイリカツドウホウジン',
+      'ワンピース',
+      'mae_kabu',
+      false,
+    ],
+  ])(
+    '%s -> %s (%s), core=%s, pos=%s, invertible=%s',
+    (input, expectedKind, expectedKanaKind, expectedCore, expectedPos, expectedInv) => {
+      const decoded = decodeZenginKana(input);
+      expect(decoded.canonicalKind).toBe(expectedKind);
+      expect(decoded.kanaKind).toBe(expectedKanaKind);
+      expect(decoded.coreKana).toBe(expectedCore);
+      expect(decoded.position).toBe(expectedPos);
+      expect(decoded.invertible).toBe(expectedInv);
+      expect(decoded.isZenginOrKanaQuery).toBe(true);
+    },
+  );
+
+  it('スペース・ピリオド・中点を含むカナコアの正規化とバリアント生成を行う', () => {
+    const d1 = decodeZenginKana('ｶ)ﾆﾎﾝ ﾃﾞﾝｼ');
+    expect(d1.coreKana).toBe('ニホンデンシ');
+    expect(d1.coreKanaVariants).toContain('ニホンデンシ');
+    expect(d1.coreKanaVariants).toContain('ニホン デンシ');
+    expect(d1.coreKanaVariants).toContain('ニホン・デンシ');
+
+    const d2 = decodeZenginKana('ｶ)ｴﾇ.ﾃｨ.ﾃｨ');
+    expect(d2.coreKana).toBe('エヌティティ');
+
+    const d3 = decodeZenginKana('ｽｸﾞｸﾙ');
+    expect(d3.canonicalKind).toBeNull();
+    expect(d3.coreKana).toBe('スグクル');
+    expect(d3.isZenginOrKanaQuery).toBe(true);
+
+    const d4 = decodeZenginKana('すぐくる');
+    expect(d4.canonicalKind).toBeNull();
+    expect(d4.coreKana).toBe('スグクル');
+    expect(d4.isZenginOrKanaQuery).toBe(true);
+
+    expect(decodeZenginKana('株式会社スグクル').isZenginOrKanaQuery).toBe(false);
+    expect(decodeZenginKana('Apple Inc.').isZenginOrKanaQuery).toBe(false);
+    expect(decodeZenginKana('').isZenginOrKanaQuery).toBe(false);
+  });
+
+  it('文字列中間のトークンや括弧なしの一般商号では誤検出しない（境界厳守）', () => {
+    for (const nonZengin of [
+      'ア(カ)サカ',
+      'ｱｽｶ(ｶ)ﾃｽﾄ',
+      'テスト(ユ)サービス',
+      'アスカ)',
+      '(アスカ)',
+      'メディカル',
+      'ドラゴン',
+      'ユニクロ',
+      'シヤチハタ',
+      'ゴリラ',
+    ]) {
+      const decoded = decodeZenginKana(nonZengin);
+      expect(decoded.canonicalKind).toBeNull();
+      expect(decoded.position).toBe('none');
+      expect(extractCorporateKindDetails(nonZengin).hadKind).toBe(false);
+    }
+  });
+
+  it('extractCorporateKindDetails と normalizeCompanyName に Zengin デコードが統合されている', () => {
+    expect(extractCorporateKindDetails('ｶ)ｽｸﾞｸﾙ')).toEqual({
+      core: 'スグクル',
+      hadKind: true,
+      canonicalKind: '株式会社',
+      position: 'mae_kabu',
+      invertible: true,
+    });
+
+    expect(extractCorporateKindDetails('ｽｸﾞｸﾙ(ﾄﾞ')).toEqual({
+      core: 'スグクル',
+      hadKind: true,
+      canonicalKind: '合同会社',
+      position: 'ato_kabu',
+      invertible: true,
+    });
+
+    const normMae = normalizeCompanyName('ｶ)ｽｸﾞｸﾙ');
+    expect(normMae.extracted_core_name).toBe('スグクル');
+    expect(normMae.normalized_candidates[0]?.name).toBe('株式会社スグクル');
+    expect(normMae.normalized_candidates[0]?.kind_hint).toBe('kabushiki_kaisha');
+    expect(normMae.normalized_candidates[0]?.prefix_or_suffix).toBe('mae_kabu');
+    expect(normMae.normalized_candidates[0]?.applied_rules).toContain('rule9_zengin_kana_decoded');
+    expect(normMae.normalized_candidates.some((c) => c.name === 'スグクル株式会社')).toBe(true);
+    expect(normMae.normalized_candidates.some((c) => c.name === 'スグクル')).toBe(true);
+
+    const normAto = normalizeCompanyName('ｽｸﾞｸﾙ(ｶ');
+    expect(normAto.extracted_core_name).toBe('スグクル');
+    expect(normAto.normalized_candidates[0]?.name).toBe('スグクル株式会社');
+    expect(normAto.normalized_candidates[0]?.prefix_or_suffix).toBe('ato_kabu');
+    expect(normAto.normalized_candidates[0]?.applied_rules).toContain('rule9_zengin_kana_decoded');
+    expect(normAto.normalized_candidates.some((c) => c.name === '株式会社スグクル')).toBe(true);
+    expect(normAto.normalized_candidates.some((c) => c.name === 'スグクル')).toBe(true);
+
+    const normOldKanji = normalizeCompanyName('ｶ)髙橋商事');
+    expect(normOldKanji.extracted_core_name).toBe('高橋商事');
+    expect(normOldKanji.normalized_candidates[0]?.name).toBe('株式会社高橋商事');
+    expect(normOldKanji.normalized_candidates.some((c) => c.name === '株式会社髙橋商事')).toBe(
+      true,
+    );
+
+    const normGaku = normalizeCompanyName('ｶﾞｸ)ｽｸﾞｸﾙ');
+    expect(normGaku.normalized_candidates[0]?.name).toBe('学校法人スグクル');
+    expect(normGaku.normalized_candidates[0]?.prefix_or_suffix).toBe('none');
+
+    const normToku = normalizeCompanyName('ﾄｸ)ﾜﾝﾋﾟｰｽ');
+    expect(normToku.normalized_candidates[0]?.name).toBe('特定非営利活動法人ワンピース');
+    expect(normToku.normalized_candidates[0]?.kind_hint).toBe('npo_hojin');
   });
 });

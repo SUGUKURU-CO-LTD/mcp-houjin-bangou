@@ -220,6 +220,10 @@ describe.skipIf(!HAS_REAL_DB)(
       expect(indexNames).toContain('idx_corporate_numbers_name_trgm');
       expect(indexNames).toContain('idx_corporate_numbers_prefecture');
       expect(indexNames).toContain('idx_corporate_numbers_version');
+      expect(indexNames).toContain('idx_corporate_numbers_en_name_trgm');
+      expect(indexNames).toContain('idx_corporate_numbers_furigana');
+      expect(indexNames).toContain('idx_corporate_numbers_furigana_pattern');
+      expect(indexNames).toContain('idx_corporate_numbers_furigana_trgm');
       // _new や _old の索引名が残っていないこと
       expect(indexNames.some((n) => n.endsWith('_new') || n.endsWith('_old'))).toBe(false);
     });
@@ -334,11 +338,34 @@ describe.skipIf(!HAS_REAL_DB)(
       CREATE INDEX idx_corporate_numbers_name_trgm_new ON corporate_numbers_new USING gin (name gin_trgm_ops);
       CREATE INDEX idx_corporate_numbers_prefecture_new ON corporate_numbers_new (prefecture_code);
       CREATE INDEX idx_corporate_numbers_version_new ON corporate_numbers_new (dataset_version_id);
+      CREATE INDEX idx_corporate_numbers_en_name_trgm_new ON corporate_numbers_new USING gin (en_name gin_trgm_ops) WHERE en_name IS NOT NULL;
+      CREATE INDEX idx_corporate_numbers_furigana_new ON corporate_numbers_new USING btree (furigana) WHERE furigana IS NOT NULL;
+      CREATE INDEX idx_corporate_numbers_furigana_pattern_new ON corporate_numbers_new USING btree (furigana text_pattern_ops) WHERE furigana IS NOT NULL;
+      CREATE INDEX idx_corporate_numbers_furigana_trgm_new ON corporate_numbers_new USING gin (furigana gin_trgm_ops) WHERE furigana IS NOT NULL;
     `);
 
       // 4. swapCorporateTable を実行
       const swapResult = await importer.swapCorporateTable(v2.id, 1, '2026-10-01');
       expect(swapResult.durationMs).toBeGreaterThanOrEqual(0);
+
+      // 全10本の非PK索引が正規名で復元されていること
+      const swapIndexCheck = await db.execute(
+        sql`SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'corporate_numbers';`,
+      );
+      const swapIndexNames = (swapIndexCheck.rows as Array<{ indexname: string }>).map(
+        (r) => r.indexname,
+      );
+      expect(swapIndexNames).toContain('idx_corporate_numbers_number');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_name');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_name_pattern');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_name_trgm');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_prefecture');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_version');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_en_name_trgm');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_furigana');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_furigana_pattern');
+      expect(swapIndexNames).toContain('idx_corporate_numbers_furigana_trgm');
+      expect(swapIndexNames.some((n) => n.endsWith('_new') || n.endsWith('_old'))).toBe(false);
 
       // v1 は superseded、v2 は active
       const [v1Final] = await db
