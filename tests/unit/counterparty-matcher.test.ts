@@ -58,6 +58,8 @@ describe('counterparty-matcher', () => {
       expect(hasExplicitCorporateKeyword('合同会社テストラボ')).toBe(true);
       expect(hasExplicitCorporateKeyword('一般社団法人デジタル推進協会')).toBe(true);
       expect(hasExplicitCorporateKeyword('ｶ)ｽｸﾞｸﾙ')).toBe(true);
+      expect(hasExplicitCorporateKeyword('ｶﾌﾞｼｷｶﾞｲｼｬ ｽｸﾞｸﾙ')).toBe(true);
+      expect(hasExplicitCorporateKeyword('カブシキガイシャスグクル')).toBe(true);
       expect(hasExplicitCorporateKeyword('Sugukuru Co., Ltd.')).toBe(true);
       expect(hasExplicitCorporateKeyword('Acme Holdings Inc.')).toBe(true);
     });
@@ -148,6 +150,32 @@ describe('counterparty-matcher', () => {
         officialKana: 'スグクル',
       });
       expect(['normalized_match', 'partial_match']).toContain(zengin.status);
+
+      // Spelled-out kana corporate types (ｶﾌﾞｼｷｶﾞｲｼｬ / カブシキガイシャ) against NTA furigana (which omits corporate type)
+      const spelledAto = compareCounterpartyName('スグクル カブシキガイシャ', 'スグクル株式会社', {
+        officialKana: 'スグクル',
+      });
+      expect(spelledAto.status).toBe('normalized_match');
+
+      const spelledMae = compareCounterpartyName('ｶﾌﾞｼｷｶﾞｲｼｬ ｽｸﾞｸﾙ', 'トヨタ自動車株式会社', {
+        officialKana: 'トヨタジドウシャ',
+      });
+      expect(spelledMae.status).toBe('mismatch');
+
+      const spelledToyotaMae = compareCounterpartyName(
+        'ｶﾌﾞｼｷｶﾞｲｼｬ ﾄﾖﾀｼﾞﾄﾞｳｼｬ',
+        'トヨタ自動車株式会社',
+        { officialKana: 'トヨタジドウシャ' },
+      );
+      expect(spelledToyotaMae.status).toBe('partial_match');
+
+      // Spelled-out kana with wrong corporate kind -> mismatch even if furigana core matches
+      const spelledWrongKind = compareCounterpartyName(
+        'ゴウドウガイシャ スグクル',
+        'スグクル株式会社',
+        { officialKana: 'スグクル' },
+      );
+      expect(spelledWrongKind.status).toBe('mismatch');
 
       // Registered English name
       const enExact = compareCounterpartyName('SUGUKURU CO., LTD.', 'スグクル株式会社', {
@@ -240,6 +268,47 @@ describe('counterparty-matcher', () => {
         { officialEnAddress: '1-2-32 Kokubuchuo, Kirishima-shi, Kagoshima' },
       );
       expect(enAddr.status).toBe('normalized_match');
+
+      // Space-separated floor / room numbers WITHOUT a building name must NOT concatenate into banchi digits ("32 3F" !== "323F")
+      const spaceFloor = compareCounterpartyAddress(
+        '鹿児島県霧島市国分中央1-2-32 3F',
+        '鹿児島県霧島市国分中央一丁目２−３２',
+      );
+      expect(spaceFloor.status).toBe('normalized_match');
+
+      const spaceRoom = compareCounterpartyAddress(
+        '鹿児島県霧島市国分中央1-2-32 301号室',
+        '鹿児島県霧島市国分中央一丁目２−３２',
+      );
+      expect(spaceRoom.status).toBe('normalized_match');
+
+      const shortBlockFloor = compareCounterpartyAddress(
+        '東京都千代田区丸の内1-1 5F',
+        '東京都千代田区丸の内一丁目１番',
+      );
+      expect(shortBlockFloor.status).toBe('normalized_match');
+
+      // Kyoto street-grid (Tori-na) inclusion/omission
+      const kyotoTori = compareCounterpartyAddress(
+        '京都府京都市中京区烏丸通御池上る二条殿町551',
+        '京都府京都市中京区二条殿町５５１',
+      );
+      expect(kyotoTori.status).toBe('normalized_match');
+      expect(kyotoTori.differences.some((d) => d.includes('通り名'))).toBe(true);
+
+      // Oaza / Aza prefix inclusion/omission
+      const oazaMatch = compareCounterpartyAddress(
+        '福岡県糟屋郡志免町志免1-2-3',
+        '福岡県糟屋郡志免町大字志免一丁目２番３号',
+      );
+      expect(oazaMatch.status).toBe('normalized_match');
+      expect(oazaMatch.differences.some((d) => d.includes('大字・字'))).toBe(true);
+
+      const azaMatch = compareCounterpartyAddress(
+        '沖縄県那覇市字安里1-2-3',
+        '沖縄県那覇市安里一丁目２−３',
+      );
+      expect(azaMatch.status).toBe('normalized_match');
     });
   });
 });

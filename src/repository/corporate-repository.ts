@@ -44,6 +44,7 @@ import {
   compareCounterpartyAddress,
   compareCounterpartyName,
   extractLeadingPrefecture,
+  extractSpelledOutKanaKind,
 } from '../domain/counterparty-matcher.js';
 import { encodeNameSearchCursor, validateNameSearchCursor } from '../lib/pagination.js';
 import { NTA_CORPORATE_HOST_ATTRIBUTION } from '../lib/tool-response.js';
@@ -478,13 +479,25 @@ export function buildFuriganaSearchVariants(
     stage2Set.add(val);
   };
 
+  // フルスペルのカナ法人格（カブシキガイシャ / ｶﾌﾞｼｷｶﾞｲｼｬ 等）が含まれる場合、法人種別を除いたコアフリガナ（項番29形式）を最優先で追加
+  const spelledKana = zengin.kanaKind === null ? extractSpelledOutKanaKind(trimmedName) : null;
+  if (spelledKana !== null && spelledKana.coreKana.length > 0) {
+    coreTokens.add(spelledKana.coreKana);
+    addPriority(spelledKana.coreKana);
+    addStage2(spelledKana.coreKana);
+  }
+
   for (const ck of zengin.coreKanaVariants) {
     addPriority(ck);
     addStage2(ck);
   }
 
   // 小書きカナ ⇔ 大書きカナ 双方向展開（ｷﾔﾉﾝ ⇔ キャノン 等）
-  for (const base of zengin.coreKanaVariants.slice(0, 2)) {
+  const kanaExpandBases =
+    spelledKana !== null
+      ? [spelledKana.coreKana, ...zengin.coreKanaVariants.slice(0, 1)]
+      : zengin.coreKanaVariants.slice(0, 2);
+  for (const base of kanaExpandBases) {
     for (const [smallDigraph, largeDigraph] of SMALL_LARGE_KANA_PAIRS) {
       if (base.includes(smallDigraph)) {
         const expanded = base.split(smallDigraph).join(largeDigraph);
@@ -890,38 +903,40 @@ export function resolveCorporateCandidates(
 
   // 1. 存続中かつ完全一致・正規化一致 (nameTier <= 1)
   const activeStrong = scored.filter((s) => s.isActive && s.nameTier <= 1);
-  if (activeStrong.length === 1) {
-    const winner = activeStrong[0]!;
+  const singleActiveStrong = activeStrong.length === 1 ? activeStrong[0] : undefined;
+  if (singleActiveStrong !== undefined) {
     return {
       status: 'matched',
-      match_confidence: winner.nameTier === 0 ? 'exact' : 'normalized',
-      corporation: winner.corp,
+      match_confidence: singleActiveStrong.nameTier === 0 ? 'exact' : 'normalized',
+      corporation: singleActiveStrong.corp,
       candidates: [],
-      notes: buildMatchedNotes(winner),
+      notes: buildMatchedNotes(singleActiveStrong),
     };
   }
   if (activeStrong.length > 1) {
     if (cleanHint !== '') {
       const addrExact = activeStrong.filter((s) => s.addrTier === 0);
-      if (addrExact.length === 1) {
-        const winner = addrExact[0]!;
+      const singleAddrExact = addrExact.length === 1 ? addrExact[0] : undefined;
+      if (singleAddrExact !== undefined) {
         return {
           status: 'matched',
           match_confidence: 'core_or_address',
-          corporation: winner.corp,
+          corporation: singleAddrExact.corp,
           candidates: [],
-          notes: buildMatchedNotes(winner, ['所在地ヒントにより同名法人から特定']),
+          notes: buildMatchedNotes(singleAddrExact, ['所在地ヒントにより同名法人から特定']),
         };
       }
       const addrPartial = activeStrong.filter((s) => s.addrTier <= 1);
-      if (addrPartial.length === 1) {
-        const winner = addrPartial[0]!;
+      const singleAddrPartial = addrPartial.length === 1 ? addrPartial[0] : undefined;
+      if (singleAddrPartial !== undefined) {
         return {
           status: 'matched',
           match_confidence: 'core_or_address',
-          corporation: winner.corp,
+          corporation: singleAddrPartial.corp,
           candidates: [],
-          notes: buildMatchedNotes(winner, ['所在地ヒント（市区町村一致）により同名法人から特定']),
+          notes: buildMatchedNotes(singleAddrPartial, [
+            '所在地ヒント（市区町村一致）により同名法人から特定',
+          ]),
         };
       }
     }
@@ -937,27 +952,28 @@ export function resolveCorporateCandidates(
   // 2. 存続中のコア一致・前後株反転一致 (nameTier === 2)
   const activePartial = scored.filter((s) => s.isActive && s.nameTier === 2);
   const activeOther = scored.filter((s) => s.isActive && s.nameTier > 2);
-  if (activePartial.length === 1 && activeOther.length === 0) {
-    const winner = activePartial[0]!;
+  const singleActivePartial =
+    activePartial.length === 1 && activeOther.length === 0 ? activePartial[0] : undefined;
+  if (singleActivePartial !== undefined) {
     return {
       status: 'matched',
       match_confidence: 'core_or_address',
-      corporation: winner.corp,
+      corporation: singleActivePartial.corp,
       candidates: [],
-      notes: buildMatchedNotes(winner),
+      notes: buildMatchedNotes(singleActivePartial),
     };
   }
   if (activePartial.length >= 1) {
     if (cleanHint !== '') {
       const addrMatched = activePartial.filter((s) => s.addrTier <= 1);
-      if (addrMatched.length === 1) {
-        const winner = addrMatched[0]!;
+      const singleAddrMatched = addrMatched.length === 1 ? addrMatched[0] : undefined;
+      if (singleAddrMatched !== undefined) {
         return {
           status: 'matched',
           match_confidence: 'core_or_address',
-          corporation: winner.corp,
+          corporation: singleAddrMatched.corp,
           candidates: [],
-          notes: buildMatchedNotes(winner, ['所在地ヒントにより候補から特定']),
+          notes: buildMatchedNotes(singleAddrMatched, ['所在地ヒントにより候補から特定']),
         };
       }
     }
@@ -983,27 +999,34 @@ export function resolveCorporateCandidates(
 
   // 4. 閉鎖法人のみヒットした場合: 完全一致・正規化一致・コア一致が1社のみなら閉鎖法人として特定
   const closedStrongOrPartial = scored.filter((s) => !s.isActive && s.nameTier <= 2);
-  if (closedStrongOrPartial.length === 1 && scored.length === 1) {
-    const winner = closedStrongOrPartial[0]!;
+  const singleClosed =
+    closedStrongOrPartial.length === 1 && scored.length === 1
+      ? closedStrongOrPartial[0]
+      : undefined;
+  if (singleClosed !== undefined) {
     return {
       status: 'matched',
       match_confidence:
-        winner.nameTier === 0 ? 'exact' : winner.nameTier === 1 ? 'normalized' : 'core_or_address',
-      corporation: winner.corp,
+        singleClosed.nameTier === 0
+          ? 'exact'
+          : singleClosed.nameTier === 1
+            ? 'normalized'
+            : 'core_or_address',
+      corporation: singleClosed.corp,
       candidates: [],
-      notes: buildMatchedNotes(winner),
+      notes: buildMatchedNotes(singleClosed),
     };
   }
   if (closedStrongOrPartial.length > 1 && cleanHint !== '') {
     const addrMatched = closedStrongOrPartial.filter((s) => s.addrTier <= 1);
-    if (addrMatched.length === 1) {
-      const winner = addrMatched[0]!;
+    const singleClosedAddr = addrMatched.length === 1 ? addrMatched[0] : undefined;
+    if (singleClosedAddr !== undefined) {
       return {
         status: 'matched',
         match_confidence: 'core_or_address',
-        corporation: winner.corp,
+        corporation: singleClosedAddr.corp,
         candidates: [],
-        notes: buildMatchedNotes(winner, ['所在地ヒントにより閉鎖法人を特定']),
+        notes: buildMatchedNotes(singleClosedAddr, ['所在地ヒントにより閉鎖法人を特定']),
       };
     }
   }
@@ -1257,10 +1280,11 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
 
       // 2. 法人番号指定アイテムの一括取得
       const numberRequests = requests.filter(
-        (r) => !r.invalid_reason && r.corporate_number !== null && r.corporate_number !== '',
+        (r): r is BatchEnrichQueryInput & { corporate_number: string } =>
+          !r.invalid_reason && r.corporate_number !== null && r.corporate_number !== '',
       );
       if (numberRequests.length > 0) {
-        const uniqueNums = Array.from(new Set(numberRequests.map((r) => r.corporate_number!)));
+        const uniqueNums = Array.from(new Set(numberRequests.map((r) => r.corporate_number)));
         const uniqueNumSet = new Set(uniqueNums);
 
         const numRows = await this.db
@@ -1284,7 +1308,7 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
         }
 
         for (const req of numberRequests) {
-          const found = rowByNum.get(req.corporate_number!);
+          const found = rowByNum.get(req.corporate_number);
           if (!found) {
             resultsByIndex.set(req.index, {
               index: req.index,
@@ -1391,30 +1415,16 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
         const activeOrderExpr = sql<number>`CASE WHEN ${corporateNumbers.closeDate} IS NULL AND ${corporateNumbers.closeCause} IS NULL THEN 0 ELSE 1 END`;
         const kindOrderExpr = sql<number>`CASE WHEN ${corporateNumbers.kind} = '301' THEN 1 WHEN ${corporateNumbers.kind} = '305' THEN 2 ELSE 3 END`;
 
-        let rawStage1Batch: Array<typeof corporateNumbers.$inferSelect> = [];
-        if (allPriorityNames.length > 0 || allPriorityFurigana.length > 0) {
-          const matchClauses: SQL[] = [];
-          if (allPriorityNames.length > 0) {
-            matchClauses.push(inArray(corporateNumbers.name, allPriorityNames));
-          }
-          if (allPriorityFurigana.length > 0) {
-            const fClause = and(
-              isNotNull(corporateNumbers.furigana),
-              inArray(corporateNumbers.furigana, allPriorityFurigana),
-            );
-            if (fClause) matchClauses.push(fClause);
-          }
-          const stage1MatchCondition =
-            matchClauses.length === 1 ? matchClauses[0] : or(...matchClauses);
-
-          rawStage1Batch = await this.db
+        let rawStage1NameBatch: Array<typeof corporateNumbers.$inferSelect> = [];
+        if (allPriorityNames.length > 0) {
+          rawStage1NameBatch = await this.db
             .select()
             .from(corporateNumbers)
             .where(
               and(
                 eq(corporateNumbers.datasetVersionId, activeVersion.id),
                 ...(notDeletedCondition ? [notDeletedCondition] : []),
-                ...(stage1MatchCondition ? [stage1MatchCondition] : []),
+                inArray(corporateNumbers.name, allPriorityNames),
               ),
             )
             .orderBy(
@@ -1426,51 +1436,59 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
             .offset(0);
         }
 
-        const stage1LimitExhausted = rawStage1Batch.length >= STAGE1_BATCH_LIMIT;
+        let rawStage1FuriganaBatch: Array<typeof corporateNumbers.$inferSelect> = [];
+        if (allPriorityFurigana.length > 0) {
+          rawStage1FuriganaBatch = await this.db
+            .select()
+            .from(corporateNumbers)
+            .where(
+              and(
+                eq(corporateNumbers.datasetVersionId, activeVersion.id),
+                ...(notDeletedCondition ? [notDeletedCondition] : []),
+                isNotNull(corporateNumbers.furigana),
+                inArray(corporateNumbers.furigana, allPriorityFurigana),
+              ),
+            )
+            .orderBy(
+              asc(activeOrderExpr),
+              asc(kindOrderExpr),
+              asc(corporateNumbers.corporateNumber),
+            )
+            .limit(STAGE1_BATCH_LIMIT)
+            .offset(0);
+        }
+
+        const nameLimitExhausted = rawStage1NameBatch.length >= STAGE1_BATCH_LIMIT;
+        const furiganaLimitExhausted = rawStage1FuriganaBatch.length >= STAGE1_BATCH_LIMIT;
+        const rawStage1Batch = [...rawStage1NameBatch, ...rawStage1FuriganaBatch];
 
         for (const plan of namePlans) {
-          let itemRows = rawStage1Batch.filter(
-            (r) =>
-              r.process !== '99' &&
-              (plan.priorityNameSet.has(r.name) ||
-                (r.furigana !== null &&
-                  r.furigana !== undefined &&
-                  plan.priorityFuriganaSet.has(r.furigana))) &&
-              (!plan.isExplicitPref ||
-                plan.effectivePref === null ||
-                r.prefectureCode === plan.effectivePref),
-          );
+          const matchesPlanStage1 = (r: typeof corporateNumbers.$inferSelect): boolean =>
+            r.process !== '99' &&
+            (plan.priorityNameSet.has(r.name) ||
+              (r.furigana !== null &&
+                r.furigana !== undefined &&
+                plan.priorityFuriganaSet.has(r.furigana))) &&
+            (!plan.isExplicitPref ||
+              plan.effectivePref === null ||
+              r.prefectureCode === plan.effectivePref);
 
-          // Stage 1 が LIMIT 500 に達していた場合、同名多数法人によって別アイテムの行が押し出された可能性があるため個別 Stage 1 で補完
-          if (
-            stage1LimitExhausted &&
-            (plan.priorityNames.length > 0 || plan.furiganaPlan.priorityFurigana.length > 0)
-          ) {
-            const perItemClauses: SQL[] = [];
-            if (plan.priorityNames.length > 0) {
-              perItemClauses.push(inArray(corporateNumbers.name, plan.priorityNames));
-            }
-            if (plan.furiganaPlan.priorityFurigana.length > 0) {
-              const fc = and(
-                isNotNull(corporateNumbers.furigana),
-                inArray(corporateNumbers.furigana, plan.furiganaPlan.priorityFurigana),
-              );
-              if (fc) perItemClauses.push(fc);
-            }
-            const perItemMatch =
-              perItemClauses.length === 1 ? perItemClauses[0] : or(...perItemClauses);
-            const perItemConds = [
+          let itemRows = rawStage1Batch.filter(matchesPlanStage1);
+
+          // Stage 1 が LIMIT 500 に達していた場合、同名多数法人によって別アイテムの行が押し出された可能性があるため個別 B-tree 照会で補完
+          if (nameLimitExhausted && plan.priorityNames.length > 0) {
+            const perItemNameConds = [
               eq(corporateNumbers.datasetVersionId, activeVersion.id),
               ...(notDeletedCondition ? [notDeletedCondition] : []),
-              ...(perItemMatch ? [perItemMatch] : []),
+              inArray(corporateNumbers.name, plan.priorityNames),
               ...(plan.isExplicitPref && plan.effectivePref !== null
                 ? [eq(corporateNumbers.prefectureCode, plan.effectivePref)]
                 : []),
             ];
-            const perItemStage1 = await this.db
+            const perItemNameRows = await this.db
               .select()
               .from(corporateNumbers)
-              .where(and(...perItemConds))
+              .where(and(...perItemNameConds))
               .orderBy(
                 asc(activeOrderExpr),
                 asc(kindOrderExpr),
@@ -1478,19 +1496,40 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
               )
               .limit(50)
               .offset(0);
+            itemRows = [...itemRows, ...perItemNameRows.filter(matchesPlanStage1)];
+          }
 
-            const filteredPerItem = perItemStage1.filter(
-              (r) =>
-                r.process !== '99' &&
-                (plan.priorityNameSet.has(r.name) ||
-                  (r.furigana !== null &&
-                    r.furigana !== undefined &&
-                    plan.priorityFuriganaSet.has(r.furigana))) &&
-                (!plan.isExplicitPref ||
-                  plan.effectivePref === null ||
-                  r.prefectureCode === plan.effectivePref),
-            );
-            itemRows = [...itemRows, ...filteredPerItem];
+          if (furiganaLimitExhausted && plan.furiganaPlan.priorityFurigana.length > 0) {
+            const perItemFuriConds = [
+              eq(corporateNumbers.datasetVersionId, activeVersion.id),
+              ...(notDeletedCondition ? [notDeletedCondition] : []),
+              isNotNull(corporateNumbers.furigana),
+              inArray(corporateNumbers.furigana, plan.furiganaPlan.priorityFurigana),
+              ...(plan.isExplicitPref && plan.effectivePref !== null
+                ? [eq(corporateNumbers.prefectureCode, plan.effectivePref)]
+                : []),
+            ];
+            const perItemFuriRows = await this.db
+              .select()
+              .from(corporateNumbers)
+              .where(and(...perItemFuriConds))
+              .orderBy(
+                asc(activeOrderExpr),
+                asc(kindOrderExpr),
+                asc(corporateNumbers.corporateNumber),
+              )
+              .limit(50)
+              .offset(0);
+            itemRows = [...itemRows, ...perItemFuriRows.filter(matchesPlanStage1)];
+          }
+
+          if (itemRows.length > 1) {
+            const seenCorp = new Set<string>();
+            itemRows = itemRows.filter((r) => {
+              if (seenCorp.has(r.corporateNumber)) return false;
+              seenCorp.add(r.corporateNumber);
+              return true;
+            });
           }
 
           const hasActiveStage1Hit = itemRows.some((r) => !r.closeDate && !r.closeCause);

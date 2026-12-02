@@ -1325,6 +1325,12 @@ describe('MCP Apps UI Controller (src/ui/views.ts)', () => {
     expect(inferUiToolNameFromArgs({ registration_number: 'T9340001026142' })).toBe(
       'lookup_invoice_issuer',
     );
+    expect(
+      inferUiToolNameFromArgs({
+        registration_number: 'T9340001026142',
+        name: 'スグクル株式会社',
+      }),
+    ).toBe('verify_counterparty');
     expect(inferUiToolNameFromArgs({ name: 'スグクル' }, 'search-results')).toBe(
       'search_corporate_by_name',
     );
@@ -1435,7 +1441,15 @@ describe('MCP Apps UI Controller (src/ui/views.ts)', () => {
       'スグクル株式会社',
     );
 
-    // 4. Sole-proprietor result hides diff table and shows privacy notice without PII
+    // 4. Sole-proprietor result hides diff table, shows privacy notice without PII, and scrubs prior `toolinput` PII from `lastToolCall`
+    app.emit('toolinput', {
+      arguments: {
+        name: '山田 太郎',
+        address: '東京都世田谷区1-1-1',
+        registration_number: 'T1000000000001',
+        reference_date: '2026-09-01',
+      },
+    });
     app.emit('toolresult', {
       structuredContent: {
         ...sampleVerifyOutput,
@@ -1481,6 +1495,110 @@ describe('MCP Apps UI Controller (src/ui/views.ts)', () => {
     });
     expect(env.root.querySelector('.diff-table-wrap')).toBeNull();
     expect(env.root.querySelector('.notice-box')?.textContent).toContain('個人事業者');
+
+    // Re-verifying by date after sole-proprietor result must NOT resend unmasked personal name/address from `toolinput`
+    capturedCalls.length = 0;
+    mockState.callServerToolImpl = async (req) => {
+      capturedCalls.push(req);
+      return {
+        structuredContent: {
+          ...sampleVerifyOutput,
+          corporate_resolution: 'not_applicable',
+          input: {
+            name: null,
+            address: null,
+            corporate_number: null,
+            registration_number: 'T1000000000001',
+            reference_date: '2026-10-01',
+          },
+          corporation: null,
+          invoice: {
+            lookup_source: 'explicit',
+            queried_registration_number: 'T1000000000001',
+            status: 'registered',
+            business_type: 'individual',
+            country: null,
+            registration_date: '2023-10-01',
+            cancellation_date: null,
+            expiration_date: null,
+            periods: [
+              { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+            ],
+            corporate_name: null,
+            location: null,
+            was_registered_on_reference_date: true,
+          },
+          name_match: {
+            status: 'not_applicable',
+            input_value: null,
+            official_value: null,
+            differences: [],
+          },
+          address_match: {
+            status: 'not_applicable',
+            input_value: null,
+            official_value: null,
+            differences: [],
+          },
+          findings: [],
+        },
+      };
+    };
+    const solePropDateInput = env.root.querySelector('#reverify-ref-date');
+    if (solePropDateInput) solePropDateInput.value = '2026-10-01';
+    env.root.querySelector('#reverify-counterparty-date')?.click();
+    await flushMicrotasks();
+    expect(capturedCalls[0]?.name).toBe('verify_counterparty');
+    expect(capturedCalls[0]?.arguments).toEqual({
+      registration_number: 'T1000000000001',
+      reference_date: '2026-10-01',
+    });
+
+    // 5. Defensive UI masking when corporate_resolution === 'not_applicable' and business_type === 'unknown'
+    app.emit('toolresult', {
+      structuredContent: {
+        ...sampleVerifyOutput,
+        overall_status: 'not_found',
+        corporate_resolution: 'not_applicable',
+        input: {
+          name: '未マスク個人氏名',
+          address: '未マスク個人住所',
+          corporate_number: null,
+          registration_number: 'T3000000000007',
+          reference_date: null,
+        },
+        corporation: null,
+        invoice: {
+          lookup_source: 'explicit',
+          queried_registration_number: 'T3000000000007',
+          status: 'not_found',
+          business_type: 'unknown',
+          country: null,
+          registration_date: null,
+          cancellation_date: null,
+          expiration_date: null,
+          periods: [],
+          corporate_name: null,
+          location: null,
+          was_registered_on_reference_date: null,
+        },
+        name_match: {
+          status: 'exact',
+          input_value: '未マスク個人氏名',
+          official_value: null,
+          differences: [],
+        },
+        address_match: {
+          status: 'exact',
+          input_value: '未マスク個人住所',
+          official_value: null,
+          differences: [],
+        },
+        findings: [],
+      },
+    });
+    expect(env.root.querySelector('.diff-table-wrap')).toBeNull();
+    expect(env.root.textContent).not.toContain('未マスク個人');
   });
 
   it('routes `enrich_corporate_batch` output to `batch-results` under `defaultMode: "search-results"`, filters rows, and copies 1-click TSV', async () => {

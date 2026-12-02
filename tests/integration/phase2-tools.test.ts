@@ -8,12 +8,17 @@
  * `outputSchema` validator verifies every `structuredContent` payload.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { PassThrough } from 'node:stream';
+import pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import * as schema from '../../src/db/schema.js';
+import { runMigrateCli } from '../../src/db/migrate.js';
 import { registerAllTools } from '../../src/tools/index.js';
 import { DbCorporateDataProvider } from '../../src/repository/corporate-repository.js';
 import { DbInvoiceDataProvider } from '../../src/repository/invoice-repository.js';
@@ -395,6 +400,43 @@ describe('Phase 2 Tools Integration (`verify_counterparty` & `enrich_corporate_b
       expect(JSON.stringify(logEntries)).not.toContain('テスト個人');
     });
 
+    it('detects discrepancy when a corporate_number or corporate legal-entity name is paired with a sole-proprietor T-number, while still masking PII', async () => {
+      const corpCounter = { count: 0 };
+      const { client } = await setupDbClient(corpCounter);
+
+      // 1. Corporate number + sole-proprietor T-number -> discrepancy_detected (NOT verified!)
+      const resCorpNum = await client.callTool({
+        name: 'verify_counterparty',
+        arguments: {
+          name: 'テスト個人氏名',
+          address: '東京都世田谷区テスト町1-1',
+          corporate_number: '9340001026142',
+          registration_number: 'T1000000000001',
+        },
+      });
+      expect(resCorpNum.isError).toBeUndefined();
+      expect(corpCounter.count).toBe(0);
+      const sc1 = resCorpNum.structuredContent as Record<string, unknown>;
+      expect(sc1['overall_status']).toBe('discrepancy_detected');
+      expect((sc1['input'] as Record<string, unknown>)['name']).toBeNull();
+      expect((sc1['input'] as Record<string, unknown>)['address']).toBeNull();
+      expect(JSON.stringify(resCorpNum)).not.toContain('テスト個人氏名');
+
+      // 2. Corporate legal-entity name (`株式会社...`) + sole-proprietor T-number -> discrepancy_detected without echoing input name
+      const resCorpName = await client.callTool({
+        name: 'verify_counterparty',
+        arguments: {
+          name: '株式会社なりすましテスト',
+          registration_number: 'T1000000000001',
+        },
+      });
+      expect(resCorpName.isError).toBeUndefined();
+      const sc2 = resCorpName.structuredContent as Record<string, unknown>;
+      expect(sc2['overall_status']).toBe('discrepancy_detected');
+      expect((sc2['input'] as Record<string, unknown>)['name']).toBeNull();
+      expect(JSON.stringify(resCorpName)).not.toContain('株式会社なりすましテスト');
+    });
+
     it('compares unincorporated association (`other`, `kind === "2"`) against invoice published name & location when corporate_number is omitted', async () => {
       const { client } = await setupDbClient();
       const res = await client.callTool({
@@ -563,6 +605,79 @@ describe('Phase 2 Tools Integration (`verify_counterparty` & `enrich_corporate_b
       const sc = notFound.structuredContent as Record<string, unknown>;
       expect(sc['overall_status']).toBe('not_found');
       expect(sc['data_as_of']).toBeNull();
+
+      // 3. Pure-Latin company name (`SUBARU`) where target='3' returns http_404 falls back to target='1' and resolves `株式会社ＳＵＢＡＲＵ`
+      const latinTargets: Array<{ name: string; target: string }> = [];
+      const latinNtaClient: NtaClient = {
+        lookupByNumber: vi.fn(async () => Result.err(NtaApiError.fromHttpStatus(404))),
+        searchByName: vi.fn(async ({ name, target }) => {
+          latinTargets.push({ name, target });
+          if (target === '3') {
+            return Result.err(NtaApiError.fromHttpStatus(404));
+          }
+          return Result.ok({
+            header: { lastUpdateDate: '2026-10-15', count: 1, divideNumber: 1, divideSize: 1 },
+            corporations: [
+              {
+                sequence_number: 1,
+                corporate_number: '9340001026142',
+                process: '01',
+                correct: '0' as const,
+                update_date: '2026-07-15',
+                change_date: '2026-07-15',
+                name: '株式会社ＳＵＢＡＲＵ',
+                name_image_id: '',
+                kind: '301',
+                prefecture_name: '東京都',
+                city_name: '渋谷区',
+                street_number: '恵比寿一丁目２０番８号',
+                address_image_id: '',
+                prefecture_code: '13',
+                city_code: '113',
+                post_code: '1508554',
+                address_outside: '',
+                address_outside_image_id: '',
+                close_date: '',
+                close_cause: '',
+                successor_corporate_number: '',
+                change_cause: '',
+                assignment_date: '2015-10-05',
+                latest: '1' as const,
+                en_name: '',
+                en_prefecture_name: '',
+                en_city_name: '',
+                en_address_outside: '',
+                furigana: 'スバル',
+                hihyoji: '0' as const,
+              },
+            ],
+          });
+        }),
+        ping: vi.fn(async () => Result.ok(true as const)),
+      };
+      const { client: latinClient } = await setupWebApiClient(latinNtaClient);
+
+      const verifyLatin = await latinClient.callTool({
+        name: 'verify_counterparty',
+        arguments: { name: 'SUBARU' },
+      });
+      expect(verifyLatin.isError).toBeUndefined();
+      expect(
+        (verifyLatin.structuredContent as Record<string, unknown>)['corporate_resolution'],
+      ).toBe('resolved');
+      expect(latinTargets.map((t) => t.target)).toEqual(['3', '1']);
+
+      latinTargets.length = 0;
+      const batchLatin = await latinClient.callTool({
+        name: 'enrich_corporate_batch',
+        arguments: { items: [{ name: 'SUBARU' }] },
+      });
+      expect(batchLatin.isError).toBeUndefined();
+      const batchSc = batchLatin.structuredContent as {
+        summary_counts: { matched: number };
+      };
+      expect(batchSc.summary_counts.matched).toBe(1);
+      expect(latinTargets.map((t) => t.target)).toEqual(['3', '1']);
     });
   });
 
@@ -755,3 +870,278 @@ describe('Phase 2 Tools Integration (`verify_counterparty` & `enrich_corporate_b
     });
   });
 });
+
+// ============================================================================
+// Real PostgreSQL 16 Integration & Query Planner Verification (CI / Local DB)
+// ============================================================================
+
+const HAS_REAL_DB = Boolean(process.env['TEST_DATABASE_URL'] || process.env['DATABASE_URL']);
+const BASE_DB_URL =
+  process.env['TEST_DATABASE_URL'] ||
+  process.env['DATABASE_URL'] ||
+  'postgres://test:test@localhost:55069/test';
+const PHASE2_TEST_DB_NAME = 'test_phase2_tools';
+
+function buildIsolatedDbUrl(baseUrl: string, dbName: string): string {
+  const parsed = new URL(baseUrl);
+  parsed.pathname = `/${dbName}`;
+  return parsed.toString();
+}
+
+describe.skipIf(!HAS_REAL_DB)(
+  'Phase 2 Live PostgreSQL 16 Integration & Index Plan Verification',
+  () => {
+    const { Pool } = pg;
+    const isolatedUrl = buildIsolatedDbUrl(BASE_DB_URL, PHASE2_TEST_DB_NAME);
+    let adminPool: pg.Pool;
+    let pool: pg.Pool;
+    let db: DbClient;
+
+    beforeAll(async () => {
+      adminPool = new Pool({ connectionString: BASE_DB_URL, max: 2 });
+      await adminPool.query(`DROP DATABASE IF EXISTS ${PHASE2_TEST_DB_NAME} WITH (FORCE);`);
+      await adminPool.query(`CREATE DATABASE ${PHASE2_TEST_DB_NAME};`);
+
+      const sink = new PassThrough();
+      sink.resume();
+      const migrateExit = await runMigrateCli({ connectionString: isolatedUrl }, sink);
+      expect(migrateExit).toBe(0);
+
+      pool = new Pool({ connectionString: isolatedUrl, max: 4 });
+      db = drizzle(pool, { schema }) as DbClient;
+
+      await db.insert(datasetVersions).values([
+        {
+          id: 1,
+          sourceType: 'nta_corporate_download',
+          dataAsOf: '2026-10-15',
+          status: 'active',
+          recordCount: 3,
+        },
+        {
+          id: 2,
+          sourceType: 'nta_invoice_download',
+          dataAsOf: '2026-10-01',
+          status: 'active',
+          recordCount: 2,
+        },
+      ]);
+
+      await db.insert(corporateNumbers).values([
+        {
+          corporateNumber: '9340001026142',
+          datasetVersionId: 1,
+          process: '11',
+          correct: '0',
+          updateDate: '2026-07-15',
+          changeDate: '2026-07-15',
+          name: 'スグクル株式会社',
+          kind: '301',
+          prefectureName: '鹿児島県',
+          cityName: '霧島市',
+          streetNumber: '国分中央一丁目２−３２',
+          prefectureCode: '46',
+          cityCode: '218',
+          postCode: '8994332',
+          assignmentDate: '2023-12-01',
+          latest: '1',
+          enName: 'Sugukuru Co., Ltd.',
+          enPrefectureName: 'Kagoshima',
+          enCityName: '1-2-32 Kokubuchuo, Kirishima-shi',
+          furigana: 'スグクル',
+          hihyoji: '0',
+        },
+        {
+          corporateNumber: '6000000000003',
+          datasetVersionId: 1,
+          process: '21',
+          correct: '0',
+          updateDate: '2026-04-01',
+          changeDate: '2026-04-01',
+          name: '旧テスト合併消滅株式会社',
+          kind: '301',
+          prefectureName: '鹿児島県',
+          cityName: '霧島市',
+          streetNumber: '国分中央二丁目',
+          prefectureCode: '46',
+          cityCode: '218',
+          postCode: '8994332',
+          closeDate: '2026-03-31',
+          closeCause: '01',
+          successorCorporateNumber: '9340001026142',
+          assignmentDate: '2018-04-01',
+          latest: '1',
+          furigana: 'キュウテストガッペイショウメツ',
+          hihyoji: '0',
+        },
+        {
+          corporateNumber: '5000000000004',
+          datasetVersionId: 1,
+          process: '01',
+          correct: '0',
+          updateDate: '2026-06-01',
+          changeDate: '2026-06-01',
+          name: '京都テスト株式会社',
+          kind: '301',
+          prefectureName: '京都府',
+          cityName: '京都市中京区',
+          streetNumber: '二条殿町５５１',
+          prefectureCode: '26',
+          cityCode: '104',
+          postCode: '6040845',
+          assignmentDate: '2021-05-01',
+          latest: '1',
+          furigana: 'キョウトテスト',
+          hihyoji: '0',
+        },
+      ]);
+
+      await db.insert(invoiceIssuers).values([
+        {
+          sequenceNumber: '1',
+          registrationNumber: 'T9340001026142',
+          datasetVersionId: 2,
+          process: '01',
+          correct: '0',
+          kind: '2',
+          country: '1',
+          latest: '1',
+          registrationDate: '2023-10-01',
+          updateDate: '2023-10-01',
+          headOfficeAddress: '鹿児島県霧島市国分中央１丁目２−３２',
+          kana: 'スグクル',
+          legalName: 'スグクル株式会社',
+        },
+        {
+          sequenceNumber: '2',
+          registrationNumber: 'T1000000000001',
+          datasetVersionId: 2,
+          process: '01',
+          correct: '0',
+          kind: '1',
+          country: null,
+          latest: '1',
+          registrationDate: '2023-10-01',
+          updateDate: '2023-10-01',
+          headOfficeAddress: null,
+          kana: null,
+          legalName: null,
+        },
+      ]);
+    });
+
+    afterAll(async () => {
+      if (pool) await pool.end();
+      if (adminPool) {
+        await adminPool.query(`DROP DATABASE IF EXISTS ${PHASE2_TEST_DB_NAME} WITH (FORCE);`);
+        await adminPool.end();
+      }
+    });
+
+    it('executes verify_counterparty (predecessor lineage, Kyoto Tori-na, floor suffix, sole-proprietor gate) and enrich_corporate_batch against real PostgreSQL with index-backed Stage 1 plans', async () => {
+      const nopLogger: McpLogger = {
+        setLevel: () => {},
+        getLevel: () => 'info',
+        log: () => {},
+        debug: () => {},
+        info: () => {},
+        warn: () => {},
+        warning: () => {},
+        error: () => {},
+      };
+      const server = new McpServer({ name: 'live-pg-phase2', version: '1.3.0' });
+      registerAllTools(server, {
+        dbProvider: new DbCorporateDataProvider(db),
+        invoiceDbProvider: new DbInvoiceDataProvider(db),
+        dataSource: 'db',
+        logger: nopLogger,
+      });
+      const client = new Client({ name: 'live-pg-client', version: '1.0.0' });
+      const [ct, st] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(st), client.connect(ct)]);
+      await client.listTools();
+
+      // 1. Merger predecessor reverse lookup + space-separated floor suffix on real Postgres
+      const predRes = await client.callTool({
+        name: 'verify_counterparty',
+        arguments: {
+          name: '（株）旧テスト合併消滅',
+          address: '鹿児島県霧島市国分中央1-2-32 3F',
+          corporate_number: '9340001026142',
+          reference_date: '2026-09-15',
+        },
+      });
+      expect(predRes.isError).toBeUndefined();
+      const predSc = predRes.structuredContent as Record<string, unknown>;
+      expect(predSc['overall_status']).toBe('attention_required');
+      expect((predSc['name_match'] as Record<string, unknown>)['status']).toBe('predecessor_match');
+      expect((predSc['address_match'] as Record<string, unknown>)['status']).toBe(
+        'normalized_match',
+      );
+      expect(
+        (predSc['predecessor_corporation'] as Record<string, unknown>)['corporate_number'],
+      ).toBe('6000000000003');
+
+      // 2. Kyoto street-grid address resolution on real Postgres
+      const kyotoRes = await client.callTool({
+        name: 'verify_counterparty',
+        arguments: {
+          name: '京都テスト株式会社',
+          address: '京都府京都市中京区烏丸通御池上る二条殿町551',
+        },
+      });
+      expect(kyotoRes.isError).toBeUndefined();
+      expect((kyotoRes.structuredContent as Record<string, unknown>)['overall_status']).toBe(
+        'verified',
+      );
+
+      // 3. Batch enrichment across Stage 0, Stage 1 name IN, Stage 1 furigana IN (Zengin & spelled-out kana), and Stage 2 en_name trigram
+      const batchRes = await client.callTool({
+        name: 'enrich_corporate_batch',
+        arguments: {
+          items: [
+            { corporate_number: '9340001026142' },
+            { name: '（株）スグクル' },
+            { name: 'ｶ)ｽｸﾞｸﾙ' },
+            { name: 'ｶﾌﾞｼｷｶﾞｲｼｬ ｷｮｳﾄﾃｽﾄ' },
+            { name: 'Sugukuru Co., Ltd.' },
+          ],
+        },
+      });
+      expect(batchRes.isError).toBeUndefined();
+      const batchSc = batchRes.structuredContent as {
+        summary_counts: { total: number; matched: number };
+      };
+      expect(batchSc.summary_counts).toEqual({
+        total: 5,
+        matched: 5,
+        ambiguous: 0,
+        not_found: 0,
+        invalid_input: 0,
+      });
+
+      // 4. Verify PostgreSQL planner uses `idx_corporate_numbers_name` and `idx_corporate_numbers_furigana` on Stage 1 queries
+      const pgClient = await pool.connect();
+      try {
+        await pgClient.query('BEGIN');
+        await pgClient.query('SET LOCAL enable_seqscan = off');
+        const explainName = await pgClient.query<{ 'QUERY PLAN': unknown }>(
+          `EXPLAIN (FORMAT JSON) SELECT * FROM corporate_numbers WHERE dataset_version_id = $1 AND (process IS NULL OR process <> '99') AND name = ANY($2::text[]) LIMIT 500`,
+          [1, ['スグクル株式会社', '京都テスト株式会社']],
+        );
+        const explainNameText = JSON.stringify(explainName.rows);
+        expect(explainNameText).toContain('idx_corporate_numbers_name');
+
+        const explainFuri = await pgClient.query<{ 'QUERY PLAN': unknown }>(
+          `EXPLAIN (FORMAT JSON) SELECT * FROM corporate_numbers WHERE dataset_version_id = $1 AND (process IS NULL OR process <> '99') AND furigana IS NOT NULL AND furigana = ANY($2::text[]) LIMIT 500`,
+          [1, ['スグクル', 'キョウトテスト']],
+        );
+        const explainFuriText = JSON.stringify(explainFuri.rows);
+        expect(explainFuriText).toContain('idx_corporate_numbers_furigana');
+        await pgClient.query('ROLLBACK');
+      } finally {
+        pgClient.release();
+      }
+    });
+  },
+);

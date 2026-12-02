@@ -21,11 +21,13 @@ import { normalizeAndValidateCorporateNumber } from '../domain/check-digit.js';
 import {
   decodeZenginKana,
   extractCorporateKindDetails,
+  normalizeCompanyName,
   sanitizeCompanyNameInput,
 } from '../domain/normalizer.js';
 import {
   compareCounterpartyName,
   extractLeadingPrefecture,
+  extractSpelledOutKanaKind,
   sanitizeAddressInput,
 } from '../domain/counterparty-matcher.js';
 import { getToolAnnotations, type DataSourceMode } from '../domain/tool-annotations.js';
@@ -414,7 +416,10 @@ export function registerEnrichCorporateBatchTool(
       }
 
       // 3. ローカル Web-API モード: 10件単位 /4/num バッチ + 重複排除 /4/name (mode='2') + 中断シグナル保護
-      const ntaClient = deps.ntaClient!;
+      const ntaClient = deps.ntaClient;
+      if (!ntaClient) {
+        return createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized');
+      }
       let dataAsOf: string | null = null;
       const resolvedMap = new Map<number, z.infer<typeof BatchResultItemSchema>>();
 
@@ -434,10 +439,15 @@ export function registerEnrichCorporateBatchTool(
 
       // 3a. 法人番号指定アイテムを最大10件ずつ /4/num で一括取得
       const numEntries = normalizedInputs.filter(
-        (e) => !e.query.invalid_reason && e.query.corporate_number !== null,
+        (
+          e,
+        ): e is {
+          query: BatchEnrichQueryInput & { corporate_number: string };
+          echo: z.infer<typeof BatchResultItemSchema>['input'];
+        } => !e.query.invalid_reason && e.query.corporate_number !== null,
       );
       if (numEntries.length > 0) {
-        const uniqueNums = Array.from(new Set(numEntries.map((e) => e.query.corporate_number!)));
+        const uniqueNums = Array.from(new Set(numEntries.map((e) => e.query.corporate_number)));
         const corpByNumber = new Map<string, z.infer<typeof CorporationInfoSchema>>();
 
         for (let offset = 0; offset < uniqueNums.length; offset += 10) {
@@ -485,7 +495,7 @@ export function registerEnrichCorporateBatchTool(
         }
 
         for (const entry of numEntries) {
-          const found = corpByNumber.get(entry.query.corporate_number!) ?? null;
+          const found = corpByNumber.get(entry.query.corporate_number) ?? null;
           if (!found) {
             resolvedMap.set(entry.query.index, {
               index: entry.query.index,
@@ -540,20 +550,27 @@ export function registerEnrichCorporateBatchTool(
           return createErrorResponse('DATA_UNAVAILABLE', 'リクエストが中断されました。');
         }
 
-        const queryName = entry.query.name!;
+        const queryName = entry.query.name;
+        if (queryName === null || queryName === '') continue;
         const pureLatin = isPureLatin(queryName);
         const zengin = decodeZenginKana(queryName);
+        const spelledKana = extractSpelledOutKanaKind(queryName);
         const kindDetails = extractCorporateKindDetails(queryName);
         const searchTerm = pureLatin
           ? toHalfWidthAscii(queryName)
               .replace(/\u3000/g, ' ')
               .replace(/ {2,}/g, ' ')
               .trim()
-          : zengin.coreKana !== ''
-            ? zengin.coreKana
-            : kindDetails.core !== ''
-              ? kindDetails.core
-              : queryName;
+          : spelledKana !== null
+            ? spelledKana.coreKana
+            : zengin.coreKana !== ''
+              ? zengin.coreKana
+              : kindDetails.core !== ''
+                ? kindDetails.core
+                : queryName;
+        const latinCore = pureLatin
+          ? normalizeCompanyName(searchTerm).extracted_core_name.trim()
+          : '';
 
         const explicitPref = entry.query.prefecture;
         const hintPref = extractLeadingPrefecture(entry.query.address_hint)?.code ?? null;
@@ -587,21 +604,57 @@ export function registerEnrichCorporateBatchTool(
             }
           };
 
+          const isZeroOr404 = (res: Awaited<ReturnType<typeof callSearch>>): boolean =>
+            (Result.isOk(res) &&
+              res.value.corporations.filter((c) => c.process !== '99').length === 0) ||
+            (Result.isErr(res) && (res.error.code === 'http_404' || res.error.httpStatus === 404));
+
           let apiRes = await callSearch(searchTerm, '2', target, effectivePref);
           // address_hint 由来の都道府県で0件かつ explicitPref でない場合は全国検索にフォールバック
           if (
             explicitPref === null &&
             hintPref !== null &&
             !extra.signal?.aborted &&
-            ((Result.isOk(apiRes) &&
-              apiRes.value.corporations.filter((c) => c.process !== '99').length === 0) ||
-              (Result.isErr(apiRes) && apiRes.error.code === 'http_404'))
+            isZeroOr404(apiRes)
           ) {
             apiRes = await callSearch(searchTerm, '2', target, null);
           }
           // ヒット過多 (http_400) の場合は mode='1' にフォールバック
           if (Result.isErr(apiRes) && apiRes.error.httpStatus === 400 && !extra.signal?.aborted) {
             apiRes = await callSearch(queryName, '1', target, effectivePref);
+          }
+          // 純ラテン文字で target='3'（登録英語商号）が0件/404/400の場合は英語コア名 → target='1'（ラテン文字商号）へフォールバック
+          if (
+            pureLatin &&
+            !extra.signal?.aborted &&
+            (isZeroOr404(apiRes) || (Result.isErr(apiRes) && apiRes.error.httpStatus === 400))
+          ) {
+            if (latinCore.length >= 2 && latinCore.toLowerCase() !== searchTerm.toLowerCase()) {
+              apiRes = await callSearch(latinCore, '2', '3', effectivePref);
+              if (
+                explicitPref === null &&
+                hintPref !== null &&
+                !extra.signal?.aborted &&
+                isZeroOr404(apiRes)
+              ) {
+                apiRes = await callSearch(latinCore, '2', '3', null);
+              }
+            }
+            if (
+              !extra.signal?.aborted &&
+              (isZeroOr404(apiRes) || (Result.isErr(apiRes) && apiRes.error.httpStatus === 400))
+            ) {
+              const target1Term = latinCore.length >= 2 ? latinCore : queryName;
+              apiRes = await callSearch(target1Term, '2', '1', effectivePref);
+              if (
+                explicitPref === null &&
+                hintPref !== null &&
+                !extra.signal?.aborted &&
+                isZeroOr404(apiRes)
+              ) {
+                apiRes = await callSearch(target1Term, '2', '1', null);
+              }
+            }
           }
 
           if (Result.isErr(apiRes)) {

@@ -24,12 +24,14 @@ import {
 import {
   decodeZenginKana,
   extractCorporateKindDetails,
+  normalizeCompanyName,
   sanitizeCompanyNameInput,
 } from '../domain/normalizer.js';
 import {
   compareCounterpartyAddress,
   compareCounterpartyName,
   extractLeadingPrefecture,
+  extractSpelledOutKanaKind,
   hasExplicitCorporateKeyword,
   sanitizeAddressInput,
   type CounterpartyFieldMatchStatus,
@@ -611,7 +613,20 @@ export function registerVerifyCounterpartyTool(
       ) {
         const refAfterAsOf =
           refDate !== null && invoiceDataAsOf !== null && refDate > invoiceDataAsOf;
+        const hasCorpNumberConflict = normalizedCorpNum !== null;
+        const hasCorporateKindConflict =
+          nameHasCorporateKeyword && explicitInvoiceResult.business_type === 'individual';
 
+        if (hasCorpNumberConflict) {
+          findings.push(
+            `指定された法人番号（${normalizedCorpNum}）に対し、登録番号（${explicitInvoiceResult.registration_number}）は個人事業者の登録番号であり一致しません`,
+          );
+        }
+        if (hasCorporateKindConflict) {
+          findings.push(
+            `入力された名称には法人格が含まれていますが、指定された登録番号（${explicitInvoiceResult.registration_number}）は個人事業者の登録です`,
+          );
+        }
         if (explicitInvoiceResult.status === 'cancelled') {
           findings.push(
             `インボイス登録は取消済です（取消年月日: ${explicitInvoiceResult.cancellation_date ?? '不明'}）`,
@@ -634,6 +649,8 @@ export function registerVerifyCounterpartyTool(
         );
 
         const overallStatus: VerifyCounterpartyOutput['overall_status'] =
+          hasCorpNumberConflict ||
+          hasCorporateKindConflict ||
           explicitInvoiceResult.status === 'cancelled' ||
           explicitInvoiceResult.status === 'expired' ||
           explicitInvoiceResult.was_registered_on_reference_date === false
@@ -916,7 +933,13 @@ export function registerVerifyCounterpartyTool(
         }
 
         // Web-API
-        const ntaClient = deps.ntaClient!;
+        const ntaClient = deps.ntaClient;
+        if (!ntaClient) {
+          return {
+            ok: false,
+            error: createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized'),
+          };
+        }
         attributions.add(NTA_CORPORATE_WEB_API_ATTRIBUTION);
         let apiRes: Awaited<ReturnType<NtaClient['lookupByNumber']>>;
         try {
@@ -1033,22 +1056,34 @@ export function registerVerifyCounterpartyTool(
           };
         }
 
-        // Web-API モード: mode='2'（部分一致）+ 英語/全銀カナ対応
-        const ntaClient = deps.ntaClient!;
+        // Web-API モード: mode='2'（部分一致）+ 英語/全銀カナ/フルスペルカナ対応
+        const ntaClient = deps.ntaClient;
+        if (!ntaClient) {
+          return {
+            ok: false,
+            error: createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized'),
+          };
+        }
         attributions.add(NTA_CORPORATE_WEB_API_ATTRIBUTION);
         const pureLatin = isPureLatin(queryName);
         const zengin = decodeZenginKana(queryName);
+        const spelledKana = extractSpelledOutKanaKind(queryName);
         const kindDetails = extractCorporateKindDetails(queryName);
         const searchTerm = pureLatin
           ? toHalfWidthAscii(queryName)
               .replace(/\u3000/g, ' ')
               .replace(/ {2,}/g, ' ')
               .trim()
-          : zengin.coreKana !== ''
-            ? zengin.coreKana
-            : kindDetails.core !== ''
-              ? kindDetails.core
-              : queryName;
+          : spelledKana !== null
+            ? spelledKana.coreKana
+            : zengin.coreKana !== ''
+              ? zengin.coreKana
+              : kindDetails.core !== ''
+                ? kindDetails.core
+                : queryName;
+        const latinCore = pureLatin
+          ? normalizeCompanyName(searchTerm).extracted_core_name.trim()
+          : '';
         const prefHint = extractLeadingPrefecture(addrHint)?.code;
 
         const runWebSearch = async (
@@ -1075,30 +1110,40 @@ export function registerVerifyCounterpartyTool(
           }
         };
 
+        const isZeroOr404 = (res: Awaited<ReturnType<typeof runWebSearch>>): boolean =>
+          (Result.isOk(res) &&
+            res.value.corporations.filter((c) => c.process !== '99').length === 0) ||
+          (Result.isErr(res) && (res.error.code === 'http_404' || res.error.httpStatus === 404));
+
         const target: '1' | '3' = pureLatin ? '3' : '1';
         let apiRes = await runWebSearch(searchTerm, '2', target, prefHint);
 
         // 都道府県ヒント付きで0件（支店住所記載等）の場合は全国検索にフォールバック
-        if (
-          prefHint &&
-          ((Result.isOk(apiRes) &&
-            apiRes.value.corporations.filter((c) => c.process !== '99').length === 0) ||
-            (Result.isErr(apiRes) && apiRes.error.code === 'http_404'))
-        ) {
+        if (prefHint && isZeroOr404(apiRes)) {
           apiRes = await runWebSearch(searchTerm, '2', target, undefined);
         }
         // mode='2' でヒット過多 (http_400) の場合は正規化フル商号 + mode='1' にフォールバック
         if (Result.isErr(apiRes) && apiRes.error.httpStatus === 400) {
           apiRes = await runWebSearch(queryName, '1', target, prefHint);
         }
-        // 純ラテン文字で target='3' が0件の場合は target='1' にフォールバック
+        // 純ラテン文字で英語法人格サフィックス差による0件の場合はコア英語名で target='3' を試行し、さらに0件/404/400なら target='1'（ラテン文字商号）へフォールバック
         if (
           pureLatin &&
-          ((Result.isOk(apiRes) &&
-            apiRes.value.corporations.filter((c) => c.process !== '99').length === 0) ||
-            (Result.isErr(apiRes) && apiRes.error.httpStatus === 400))
+          (isZeroOr404(apiRes) || (Result.isErr(apiRes) && apiRes.error.httpStatus === 400))
         ) {
-          apiRes = await runWebSearch(queryName, '2', '1', prefHint);
+          if (latinCore.length >= 2 && latinCore.toLowerCase() !== searchTerm.toLowerCase()) {
+            apiRes = await runWebSearch(latinCore, '2', '3', prefHint);
+            if (prefHint && isZeroOr404(apiRes)) {
+              apiRes = await runWebSearch(latinCore, '2', '3', undefined);
+            }
+          }
+          if (isZeroOr404(apiRes) || (Result.isErr(apiRes) && apiRes.error.httpStatus === 400)) {
+            const target1Term = latinCore.length >= 2 ? latinCore : queryName;
+            apiRes = await runWebSearch(target1Term, '2', '1', prefHint);
+            if (prefHint && isZeroOr404(apiRes)) {
+              apiRes = await runWebSearch(target1Term, '2', '1', undefined);
+            }
+          }
         }
 
         if (Result.isErr(apiRes)) {
@@ -1322,13 +1367,15 @@ export function registerVerifyCounterpartyTool(
               sanitizedName,
               resolvedCorp.corporate_number,
             );
-            if (predRes.ok && predRes.value.length > 0) {
-              const pred = predRes.value[0]!;
-              predecessorCorp = toStrictCorporationInfoOutput(pred);
-              nameMatchStatus = 'predecessor_match';
-              nameDiffs = [
-                `合併等により消滅・承継された旧法人「${pred.name}」（法人番号: ${pred.corporate_number}${pred.close_date ? `, 閉鎖日: ${pred.close_date}` : ''}）の商号と一致しています`,
-              ];
+            if (predRes.ok) {
+              const pred = predRes.value[0];
+              if (pred !== undefined) {
+                predecessorCorp = toStrictCorporationInfoOutput(pred);
+                nameMatchStatus = 'predecessor_match';
+                nameDiffs = [
+                  `合併等により消滅・承継された旧法人「${pred.name}」（法人番号: ${pred.corporate_number}${pred.close_date ? `, 閉鎖日: ${pred.close_date}` : ''}）の商号と一致しています`,
+                ];
+              }
             }
           }
         }

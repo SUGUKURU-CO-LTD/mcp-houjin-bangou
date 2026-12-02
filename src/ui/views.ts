@@ -2110,26 +2110,28 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       }
       if (vm.successor_corporation || corp.successor_corporate_number) {
         const succNum =
-          vm.successor_corporation?.corporate_number ?? corp.successor_corporate_number!;
-        const succWrap = document.createElement('div');
-        succWrap.className = 'inline-fact-action';
-        const succLabel = document.createElement('span');
-        succLabel.textContent = vm.successor_corporation
-          ? `${vm.successor_corporation.name}（${succNum}）`
-          : succNum;
-        succWrap.appendChild(succLabel);
-        if (canCallServerTools()) {
-          const succBtn = document.createElement('button');
-          succBtn.type = 'button';
-          succBtn.id = 'lookup-successor';
-          succBtn.className = 'btn-ghost';
-          succBtn.textContent = '承継先法人を照会 →';
-          succBtn.addEventListener('click', () => {
-            void executeDrillCorporate(succNum, '突合結果カードに戻る', '#lookup-successor');
-          });
-          succWrap.appendChild(succBtn);
+          vm.successor_corporation?.corporate_number ?? corp.successor_corporate_number;
+        if (succNum !== null) {
+          const succWrap = document.createElement('div');
+          succWrap.className = 'inline-fact-action';
+          const succLabel = document.createElement('span');
+          succLabel.textContent = vm.successor_corporation
+            ? `${vm.successor_corporation.name}（${succNum}）`
+            : succNum;
+          succWrap.appendChild(succLabel);
+          if (canCallServerTools()) {
+            const succBtn = document.createElement('button');
+            succBtn.type = 'button';
+            succBtn.id = 'lookup-successor';
+            succBtn.className = 'btn-ghost';
+            succBtn.textContent = '承継先法人を照会 →';
+            succBtn.addEventListener('click', () => {
+              void executeDrillCorporate(succNum, '突合結果カードに戻る', '#lookup-successor');
+            });
+            succWrap.appendChild(succBtn);
+          }
+          appendFact(facts, '承継先法人', succWrap);
         }
-        appendFact(facts, '承継先法人', succWrap);
       }
       if (vm.predecessor_corporation) {
         const pred = vm.predecessor_corporation;
@@ -2824,15 +2826,15 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     // Phase 2 新ツール出力を defaultMode === 'search-results' 分岐より前に判定する
     if (isVerifyCounterpartyOutput(sc)) {
       const vcOut = sc as VerifyCounterpartyUiOutput;
-      if (matchedInput === null) {
-        const restored = buildVerifyCounterpartyArgs(vcOut.input);
-        if (restored !== null) {
-          lastToolCall = {
-            name: 'verify_counterparty',
-            arguments: restored,
-          };
-        }
-      }
+      // サーバー側で個人事業者の氏名・住所が null にマスクされた場合に toolinput 由来の未マスク値を残さないよう常に同期する
+      const restored = buildVerifyCounterpartyArgs(vcOut.input);
+      lastToolCall =
+        restored !== null
+          ? {
+              name: 'verify_counterparty',
+              arguments: restored,
+            }
+          : null;
       currentState = {
         kind: 'counterparty-card',
         output: vcOut,

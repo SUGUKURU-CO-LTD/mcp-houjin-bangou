@@ -97,7 +97,7 @@ Privacy (SUGUKURU CO., LTD., independent of NTA): Monthly NTA bulk data with dat
 ### 事前確認（R2 プライバシーポリシー先行反映ゲート）
 
 1. `corp1` リポジトリのプライバシーポリシー同期 PR（`https://sugu-kuru.co.jp/mcp/houjin/privacy` および英語版）が `main` にマージされ、本番反映されていることを確認する。
-2. `mcp-houjin-bangou` の Phase 1 リリース（Cloud Run デプロイ・`0007` マイグレーション）が完了し、本番エンドポイント `https://houjin.mcp.sugu-kuru.co.jp/mcp` が正常応答することを確認する。
+2. `mcp-houjin-bangou` の Phase 2（`v1.3.0`）リリース（Cloud Run デプロイ・`0007` マイグレーション反映済確認）が完了し、本番エンドポイント `https://houjin.mcp.sugu-kuru.co.jp/mcp` が正常応答することを確認する。
 
 ### 管理画面での貼り付け・保存手順
 

@@ -1311,15 +1311,17 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
       }
 
       expect(captured).toHaveLength(1);
-      expect(captured[0]!.sql).toContain('"corporate_numbers"."name" in (');
-      expect(captured[0]!.sql).toContain('"corporate_numbers"."successor_corporate_number" = $');
+      const firstQuery = captured[0];
+      expect(firstQuery).toBeDefined();
+      expect(firstQuery?.sql).toContain('"corporate_numbers"."name" in (');
+      expect(firstQuery?.sql).toContain('"corporate_numbers"."successor_corporate_number" = $');
       // Ensure user input is parameterized, NOT interpolated directly into SQL text
-      expect(captured[0]!.sql).not.toContain('旧スグクルテック');
-      expect(captured[0]!.params).toContain('旧スグクルテック株式会社');
-      expect(captured[0]!.params).toContain('9340001026142');
+      expect(firstQuery?.sql).not.toContain('旧スグクルテック');
+      expect(firstQuery?.params).toContain('旧スグクルテック株式会社');
+      expect(firstQuery?.params).toContain('9340001026142');
     });
 
-    it('enrichBatch resolves Stage 0 numbers, Stage 1 exact/Zengin, homonyms via address_hint, and Stage 2 fallback when Stage 1 only hits closed corp', async () => {
+    it('enrichBatch resolves Stage 0 numbers, Stage 1 exact/Zengin/spelled-kana, homonyms via address_hint, and Stage 2 fallback without cross-column Stage 1 OR', async () => {
       const captured: Array<{ sql: string; params: unknown[] }> = [];
       const provider = new DbCorporateDataProvider(buildTestDb(sampleRows, captured));
 
@@ -1373,6 +1375,14 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
           address_hint: null,
           invalid_reason: '法人番号のチェックデジットが一致しません',
         },
+        // 6: Spelled-out half-width kana corporate kind (`ｶﾌﾞｼｷｶﾞｲｼｬ ｽｸﾞｸﾙ`) -> extracts `スグクル` and hits `furigana IN (...)`
+        {
+          index: 6,
+          name: 'ｶﾌﾞｼｷｶﾞｲｼｬ ｽｸﾞｸﾙ',
+          corporate_number: null,
+          prefecture: null,
+          address_hint: null,
+        },
       ]);
 
       expect(res.ok).toBe(true);
@@ -1390,19 +1400,27 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
       expect(res.value.items[4]?.status).toBe('ambiguous');
       expect(res.value.items[4]?.candidates).toHaveLength(2);
       expect(res.value.items[5]?.status).toBe('invalid_input');
+      expect(res.value.items[6]?.status).toBe('matched');
+      expect(res.value.items[6]?.corporation?.corporate_number).toBe('9340001026142');
 
-      // Verify zero SQL literal interpolation across all generated queries
+      // Stage 1 `name IN (...)` and `furigana IN (...)` must be separate single-index queries (never combined with cross-column OR)
       for (const q of captured) {
+        const hasNameIn = q.sql.includes('"corporate_numbers"."name" in (');
+        const hasFuriganaIn = q.sql.includes('"corporate_numbers"."furigana" in (');
+        expect(hasNameIn && hasFuriganaIn).toBe(false);
         expect(q.sql).not.toContain('スグクル');
         expect(q.sql).not.toContain('同名商事');
         expect(q.sql).not.toContain('フェニックス');
       }
     });
 
-    it('enrichBatch falls back to Stage 2 when Stage 1 LIMIT 500 is exhausted', async () => {
-      // Simulate 500 unrelated homonym rows exhausting Stage 1 LIMIT 500, while Stage 2 returns the target row
+    it('enrichBatch recovers via per-item Stage 1 and Stage 2 when Stage 1 LIMIT 500 is exhausted', async () => {
+      const templateRow = sampleRows[2];
+      const targetRow = sampleRows[0];
+      if (!templateRow || !targetRow) throw new Error('Expected sampleRows fixtures');
+      // Simulate 500 unrelated homonym rows exhausting Stage 1 LIMIT 500, empty per-item Stage 1, and Stage 2 returning targetRow
       const fillerRows = Array.from({ length: 500 }, (_, idx) => ({
-        ...sampleRows[2]!,
+        ...templateRow,
         corporateNumber: String(1000000000000 + idx),
         name: '大量同名株式会社',
       }));
@@ -1423,7 +1441,13 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
                 orderBy: () => ({
                   limit: (n: number) => ({
                     offset: () =>
-                      Promise.resolve(callCount === 1 ? fillerRows.slice(0, n) : [sampleRows[0]!]),
+                      Promise.resolve(
+                        callCount === 1
+                          ? fillerRows.slice(0, n)
+                          : callCount === 2
+                            ? []
+                            : [targetRow],
+                      ),
                   }),
                 }),
               };
@@ -1436,7 +1460,7 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
       const res = await provider.enrichBatch([
         {
           index: 0,
-          name: 'スグクル株式会社',
+          name: 'Sugukuru Co., Ltd.',
           corporate_number: null,
           prefecture: null,
           address_hint: null,
@@ -1444,7 +1468,8 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
       ]);
       expect(res.ok).toBe(true);
       if (res.ok) {
-        expect(callCount).toBe(2); // Stage 1 exhausted -> Stage 2 executed
+        // 1: Stage 1 name batch (500 rows) -> 2: per-item Stage 1 (0 rows) -> 3: Stage 2 trigram en_name hit
+        expect(callCount).toBe(3);
         expect(res.value.items[0]?.status).toBe('matched');
         expect(res.value.items[0]?.corporation?.corporate_number).toBe('9340001026142');
       }

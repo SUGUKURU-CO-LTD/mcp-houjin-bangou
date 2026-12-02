@@ -1124,7 +1124,7 @@ export function isBatchEnrichOutput(raw: unknown): raw is BatchEnrichUiOutput {
  */
 export function inferUiToolNameFromArgs(
   args: Record<string, unknown>,
-  defaultMode: 'corporate-card' | 'search-results' = 'corporate-card',
+  defaultMode?: 'corporate-card' | 'search-results',
 ): string {
   if (Array.isArray(args['items'])) {
     return 'enrich_corporate_batch';
@@ -1326,10 +1326,13 @@ export function buildCounterpartyCardViewModel(
   const overallStatus = normalizeOverallStatus(raw.overall_status);
   const corpResolution = normalizeCorporateResolution(raw.corporate_resolution);
   const isIndividual = raw.invoice?.business_type === 'individual';
+  const shouldMaskPii =
+    isIndividual ||
+    (corpResolution === 'not_applicable' && raw.invoice?.business_type === 'unknown');
 
   const safeInput = {
-    name: isIndividual ? null : nonEmptyOrNull(raw.input?.name),
-    address: isIndividual ? null : nonEmptyOrNull(raw.input?.address),
+    name: shouldMaskPii ? null : nonEmptyOrNull(raw.input?.name),
+    address: shouldMaskPii ? null : nonEmptyOrNull(raw.input?.address),
     corporate_number: nonEmptyOrNull(raw.input?.corporate_number),
     registration_number: nonEmptyOrNull(raw.input?.registration_number),
     reference_date: nonEmptyOrNull(raw.input?.reference_date),
@@ -1342,7 +1345,7 @@ export function buildCounterpartyCardViewModel(
   const taxDisclaimer = nonEmptyOrNull(raw.tax_disclaimer);
 
   const corpVm =
-    !isIndividual && raw.corporation
+    !shouldMaskPii && raw.corporation
       ? buildCorporateCardViewModel({
           corporation: raw.corporation,
           data_as_of: corpDataAsOf ?? primaryDataAsOf ?? undefined,
@@ -1351,7 +1354,7 @@ export function buildCounterpartyCardViewModel(
       : null;
 
   const successorVm =
-    !isIndividual && raw.successor_corporation
+    !shouldMaskPii && raw.successor_corporation
       ? buildCorporateCardViewModel({
           corporation: raw.successor_corporation,
           data_as_of: corpDataAsOf ?? primaryDataAsOf ?? undefined,
@@ -1359,7 +1362,7 @@ export function buildCounterpartyCardViewModel(
       : null;
 
   const predecessorVm =
-    !isIndividual && raw.predecessor_corporation
+    !shouldMaskPii && raw.predecessor_corporation
       ? buildCorporateCardViewModel({
           corporation: raw.predecessor_corporation,
           data_as_of: corpDataAsOf ?? primaryDataAsOf ?? undefined,
@@ -1427,8 +1430,8 @@ export function buildCounterpartyCardViewModel(
     invoice_lookup_source: invSource,
     invoice_queried_number: queriedRegNum,
     invoice_vm: invVm,
-    name_match: buildFieldComparisonVm(raw.name_match, isIndividual),
-    address_match: buildFieldComparisonVm(raw.address_match, isIndividual),
+    name_match: buildFieldComparisonVm(raw.name_match, shouldMaskPii),
+    address_match: buildFieldComparisonVm(raw.address_match, shouldMaskPii),
     findings,
     individual_privacy_notice: isIndividual ? INDIVIDUAL_PRIVACY_NOTICE : null,
     reference_date_after_data_as_of: raw.reference_date_after_data_as_of === true,
