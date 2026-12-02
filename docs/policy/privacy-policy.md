@@ -1,6 +1,6 @@
 # プライバシーポリシー / Privacy Policy
 
-**最終更新日 / Last updated**: 2026-12-02
+**最終更新日 / Last updated**: 2026-12-03
 
 > **正式版 / Official version**: https://sugu-kuru.co.jp/mcp/houjin/privacy
 >
@@ -25,8 +25,8 @@
 
 ### 2.2 ローカル実行版（利用者環境でのセルフホスト）
 
-- 利用者自身の環境で `npx @sugukuru/mcp-houjin-bangou` 等をローカル HTTP モード（既定のポートは `3001`）で起動し、データの取得方法（`DATA_SOURCE`）を既定の `web-api` のまま、利用者自身が取得した国税庁 Web-API アプリケーション ID（`NTA_APPLICATION_ID`）を設定した場合、法人番号の照会（`lookup_corporate_by_number`、`search_corporate_by_name`）は、利用者の端末から国税庁の法人番号システム Web-API へ直接送信されます。
-- この方式では、適格請求書発行事業者の照会（`lookup_invoice_issuer`）は利用できません（同ツールはデータベースに接続した場合のみ動作します）。
+- 利用者自身の環境で `npx @sugukuru/mcp-houjin-bangou` 等をローカル HTTP モード（既定のポートは `3001`）で起動し、データの取得方法（`DATA_SOURCE`）を既定の `web-api` のまま、利用者自身が取得した国税庁 Web-API アプリケーション ID（`NTA_APPLICATION_ID`）を設定した場合、法人番号の照会（`lookup_corporate_by_number`、`search_corporate_by_name`、`verify_counterparty` の法人情報部分、`enrich_corporate_batch`）は、利用者の端末から国税庁の法人番号システム Web-API へ直接送信されます（なお、法人番号以外の登録番号に個人名等を伴う照会は個人情報保護のため国税庁 Web-API へ送信しません）。
+- この方式では、適格請求書発行事業者の照会（`lookup_invoice_issuer` および `verify_counterparty` におけるインボイス登録状況の照会）は利用できません（データベースに接続した場合のみ動作します）。
 - この場合、当社のサーバーには一切の通信およびデータが送信されません。国税庁側で記録される情報（IP アドレス、アプリケーション ID、アクセス日時等）は、国税庁の個人情報保護方針にしたがって取り扱われます。
 
 ---
@@ -37,7 +37,7 @@
 
 ホスト版のアプリケーションログには、稼働監視および障害調査のため、ツールの呼び出しごとに以下の項目を記録します。
 
-- 呼び出されたツール名（例: `lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`）
+- 呼び出されたツール名（例: `lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`, `verify_counterparty`, `enrich_corporate_batch`）
 - 返却件数およびステータス（成功・エラー種別）
 - 処理所要時間（ミリ秒）
 
@@ -84,7 +84,7 @@
   - 個人事業者（人格区分が個人）のデータについては、登録番号（`T` + 13桁）、人格区分、登録年月日、更新年月日、取消年月日、失効年月日のみをデータベースに取り込みます。
   - **個人事業者の氏名・通称・屋号・公表申出書記載の所在地および国内外区分は、データベースに取り込まず、保持も出力もしません。**
 - **照会方法の制限**:
-  - `lookup_invoice_issuer` ツールは、利用者が指定した登録番号（`T` + 13桁）1件に対する完全一致照会のみを行います。個人事業者の登録番号の一覧取得、前方一致検索、範囲検索、一括出力は提供しません。
+  - `lookup_invoice_issuer` ツール（および `verify_counterparty` ツールにおける登録番号照会）は、利用者が指定した登録番号（`T` + 13桁）1件に対する完全一致照会のみを行います（また `verify_counterparty` で個人事業者または人格区分不明の登録番号に該当した場合は、法人の名称・所在地照合を行わず、応答内の入力値エコーも出力しません）。個人事業者の登録番号の一覧取得、前方一致検索、範囲検索、一括出力は提供しません（バッチ名寄せツール `enrich_corporate_batch` は法人番号公表データの法人のみを対象とし、登録番号 `T` + 13桁の一括照会は拒否します）。
 - **データベースの権限分離**:
   - データベースのロールをスキーマ管理用・月次取り込み用・MCP サーバー読み取り専用に分離し、MCP サーバー実行プロセスには読み取り専用権限（`SELECT` のみ）を付与します。
 

@@ -18,6 +18,8 @@ import type { DbCorporateDataProvider } from '../repository/corporate-repository
 import type { DbInvoiceDataProvider } from '../repository/invoice-repository.js';
 import type { DataSourceMode } from '../domain/tool-annotations.js';
 import { registerLookupInvoiceIssuerTool } from './lookup-invoice-issuer.js';
+import { registerVerifyCounterpartyTool } from './verify-counterparty.js';
+import { registerEnrichCorporateBatchTool } from './enrich-corporate-batch.js';
 
 export interface ToolDeps {
   ntaClient?: NtaClient;
@@ -31,6 +33,8 @@ export function registerAllTools(server: McpServer, deps: ToolDeps): void {
   registerLookupByNumberTool(server, deps);
   registerSearchByNameTool(server, deps);
   registerLookupInvoiceIssuerTool(server, deps);
+  registerVerifyCounterpartyTool(server, deps);
+  registerEnrichCorporateBatchTool(server, deps);
   registerValidateCheckDigitTool(server);
   registerNormalizeCompanyNameTool(server);
 }

@@ -11,6 +11,8 @@ export type ToolName =
   | 'lookup_corporate_by_number'
   | 'search_corporate_by_name'
   | 'lookup_invoice_issuer'
+  | 'verify_counterparty'
+  | 'enrich_corporate_batch'
   | 'validate_corporate_number'
   | 'normalize_company_name';
 
@@ -46,6 +48,22 @@ export function getToolAnnotations(
     case 'lookup_invoice_issuer':
       return {
         title: 'Look up Registered Invoice Issuer by T-number',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      };
+    case 'verify_counterparty':
+      return {
+        title: 'Verify Counterparty Corporate & Invoice Record',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      };
+    case 'enrich_corporate_batch':
+      return {
+        title: 'Enrich Corporate Master Batch (Max 20 Corporations)',
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,

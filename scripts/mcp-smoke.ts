@@ -2,7 +2,7 @@
 /**
  * MCP Smoke Runner
  *
- * 起動中の MCP サーバ (Streamable HTTP) に対して 5 tools + Resources +
+ * 起動中の MCP サーバ (Streamable HTTP) に対して 7 tools + Resources +
  * Resource Templates + Prompts + Completion + Server Card + AI Catalog を
  * end-to-end で検証し、1件でも失敗があれば非ゼロ終了コードで終了する。
  *
@@ -150,9 +150,16 @@ async function main(): Promise<void> {
     const lookup = r.tools.find((t) => t.name === 'lookup_corporate_by_number');
     const search = r.tools.find((t) => t.name === 'search_corporate_by_name');
     const invoice = r.tools.find((t) => t.name === 'lookup_invoice_issuer');
+    const verify = r.tools.find((t) => t.name === 'verify_counterparty');
+    const batch = r.tools.find((t) => t.name === 'enrich_corporate_batch');
     const lookupUi = (lookup?._meta?.['ui'] as { resourceUri?: string } | undefined)?.resourceUri;
     const searchUi = (search?._meta?.['ui'] as { resourceUri?: string } | undefined)?.resourceUri;
     const invoiceUi = (invoice?._meta?.['ui'] as { resourceUri?: string } | undefined)?.resourceUri;
+    const verifyUi = (verify?._meta?.['ui'] as { resourceUri?: string } | undefined)?.resourceUri;
+    const batchUi = (batch?._meta?.['ui'] as { resourceUri?: string } | undefined)?.resourceUri;
+    if (r.tools.length !== 7) {
+      throw new Error(`Expected 7 tools, got ${r.tools.length}`);
+    }
     if (lookupUi !== 'ui://corporate-card/mcp-app.html') {
       throw new Error(`lookup UI metadata mismatch: ${lookupUi ?? 'missing'}`);
     }
@@ -161,6 +168,12 @@ async function main(): Promise<void> {
     }
     if (invoiceUi !== 'ui://corporate-card/mcp-app.html') {
       throw new Error(`invoice UI metadata mismatch: ${invoiceUi ?? 'missing'}`);
+    }
+    if (verifyUi !== 'ui://corporate-card/mcp-app.html') {
+      throw new Error(`verify_counterparty UI metadata mismatch: ${verifyUi ?? 'missing'}`);
+    }
+    if (batchUi !== 'ui://search-results/mcp-app.html') {
+      throw new Error(`enrich_corporate_batch UI metadata mismatch: ${batchUi ?? 'missing'}`);
     }
     if (lookup?._meta?.['openai/outputTemplate'] !== 'ui://corporate-card/mcp-app.html') {
       throw new Error('lookup openai/outputTemplate mismatch');
@@ -171,7 +184,16 @@ async function main(): Promise<void> {
     if (invoice?._meta?.['openai/outputTemplate'] !== 'ui://corporate-card/mcp-app.html') {
       throw new Error('invoice openai/outputTemplate mismatch');
     }
-    ok('tools/list UI & strict schema metadata', `${lookupUi} / ${searchUi} / ${invoiceUi}`);
+    if (verify?._meta?.['openai/outputTemplate'] !== 'ui://corporate-card/mcp-app.html') {
+      throw new Error('verify_counterparty openai/outputTemplate mismatch');
+    }
+    if (batch?._meta?.['openai/outputTemplate'] !== 'ui://search-results/mcp-app.html') {
+      throw new Error('enrich_corporate_batch openai/outputTemplate mismatch');
+    }
+    ok(
+      'tools/list UI & strict schema metadata',
+      `${lookupUi} / ${searchUi} / ${invoiceUi} / ${verifyUi} / ${batchUi}`,
+    );
   } catch (e) {
     bad('tools/list', e instanceof Error ? e.message : String(e));
   }
@@ -328,6 +350,52 @@ async function main(): Promise<void> {
     }
   } catch (e) {
     bad('tools/call lookup_invoice_issuer', e instanceof Error ? e.message : String(e));
+  }
+
+  // 10b. enrich_corporate_batch T-number guard (offline/deterministic item-level validation without external API hit)
+  try {
+    const res = await rpc('tools/call', {
+      name: 'enrich_corporate_batch',
+      arguments: { items: [{ name: 'T9340001026142' }] },
+    });
+    const r = res.result as {
+      isError?: boolean;
+      structuredContent?: { summary_counts?: { invalid_input?: number } };
+    };
+    if (r.isError || r.structuredContent?.summary_counts?.invalid_input !== 1) {
+      throw new Error('Expected invalid_input=1 for T-number guard in enrich_corporate_batch');
+    }
+    ok('tools/call enrich_corporate_batch (T-number guard)', 'invalid_input=1');
+  } catch (e) {
+    bad('tools/call enrich_corporate_batch', e instanceof Error ? e.message : String(e));
+  }
+
+  // 10c. verify_counterparty non-corporate T-number privacy gate
+  try {
+    const res = await rpc('tools/call', {
+      name: 'verify_counterparty',
+      arguments: { registration_number: 'T1000000000001' },
+    });
+    const r = res.result as {
+      isError?: boolean;
+      structuredContent?: { overall_status?: string };
+      _meta?: { error?: { code?: string } };
+    };
+    if (r.isError) {
+      if (r._meta?.error?.code !== 'DATA_UNAVAILABLE') {
+        throw new Error(
+          `Unexpected verify_counterparty error: ${r._meta?.error?.code ?? 'unknown'}`,
+        );
+      }
+      ok('tools/call verify_counterparty (web-api privacy gate)', 'expected DATA_UNAVAILABLE');
+    } else {
+      ok(
+        'tools/call verify_counterparty (db mode)',
+        `overall_status=${r.structuredContent?.overall_status ?? 'unknown'}`,
+      );
+    }
+  } catch (e) {
+    bad('tools/call verify_counterparty', e instanceof Error ? e.message : String(e));
   }
 
   // 11. prompts/list

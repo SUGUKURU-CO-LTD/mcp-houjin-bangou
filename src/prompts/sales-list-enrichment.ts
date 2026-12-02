@@ -81,7 +81,7 @@ export function registerSalesListEnrichmentPrompt(
 ${formattedList}
 
 【実行手順】
-1. リストの各企業名について順次実行:
+1. 優先手順（1ショット一括名寄せ）: enrich_corporate_batch ツールに items（各企業の name、都道府県や市区町村が含まれる場合は prefecture または address_hint、最大20社）を1回で渡し、法人番号・郵便番号・本店所在地・英語表記（en_name）・指定年月日（assignment_date）・直近変更日（change_date / process_label）・存続/閉鎖/承継先（successor_corporate_number）を一括取得する（※個別ツールで補完・深掘りする場合は以下の a〜c も利用可能）:
    a. normalize_company_name ツールで商号を正規化し、search_query_optimized を取得（全銀協半角カナ略語「ｶ)」等にも対応）
    b. search_corporate_by_name ツールに search_query_optimized（英語表記・全銀協カナ入力時は元の名称も活用）を渡して法人番号を検索（都道府県が明らかな場合は2桁コード 01〜47 を prefecture に指定）
    c. 該当する法人の公表情報を取得（必要に応じて lookup_corporate_by_number ツールで en_name・assignment_date・change_date・process_label・address_may_be_outdated や閉鎖時の successor_corporate_number を確認）

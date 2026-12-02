@@ -7,25 +7,33 @@ description: 日本の国税庁公表データに基づく法人番号・企業�
 
 国税庁の法人番号公表データおよび適格請求書発行事業者（インボイス）公表データを安全・正確に照会し、取引先確認（KYC）、企業マスタ整備・名寄せ、請求書の登録番号確認を行うための標準手順書です。
 
-## 提供ツール（全5種）
+## 提供ツール（全7種）
 
-1. **`normalize_company_name`**（ローカル純粋関数・両モード対応）
+1. **`verify_counterparty`**（MCP Apps UI `ui://corporate-card/mcp-app.html` 対応）
+   - 入力: `name`, `address`, `corporate_number`（13桁）, `registration_number`（`T`+13桁）, `reference_date`（`YYYY-MM-DD`）のうち `name` / `corporate_number` / `registration_number` のいずれか1つ以上
+   - 出力: `overall_status`（`verified` | `attention_required` | `discrepancy_detected` | `ambiguous` | `not_found`）、`corporation`, `successor_corporation`, `predecessor_corporation`, `invoice`, `name_match`, `address_match`, `findings`, `data_as_of`, `attribution`, `tax_disclaimer`
+   - 請求書・契約書1件の取引先突合を1ショットで完結します（個人事業者は氏名・屋号・所在地・国内外区分を一切保持・返却せず入力エコーも `null` にマスク）。
+2. **`enrich_corporate_batch`**（MCP Apps UI `ui://search-results/mcp-app.html` 対応）
+   - 入力: `items`（1〜20件：`name`, `corporate_number`, `prefecture`, `address_hint`）
+   - 出力: `items`（各行の `status` [`matched` | `ambiguous` | `not_found` | `invalid_input`], `corporation`, `candidates`, `notes`）、`summary_counts`, `data_as_of`, `attribution`
+   - 法人番号公表データ（法人のみ）専用の一括名寄せツールです（個人情報を含むインボイス登録番号 `T`+13桁の一括照会は拒否します）。
+3. **`normalize_company_name`**（ローカル純粋関数・両モード対応）
    - 入力: `raw_name`（1〜200文字）
    - 出力: `normalized_name`（正式法人格へ展開した商号）、`legal_type`（法人種別）、`search_query_optimized`（法人格を除いた検索用コア商号）
    - 前株/後株、`（株）`/`㈱`/`(有)` 等の略称、英語表記（`K.K.`, `Co., Ltd.`, `LLC` 等）、全角・半角英数字（NFKC）、旧字体→新字体（`髙→高`, `﨑→崎`, `齋→斎` 等）、異体字セレクタ（IVS）を決定論的に正規化します。
-2. **`search_corporate_by_name`**（MCP Apps UI `ui://search-results/mcp-app.html` 対応）
+4. **`search_corporate_by_name`**（MCP Apps UI `ui://search-results/mcp-app.html` 対応）
    - 入力: `name`（必須、1〜100文字）、`prefecture`（任意、JIS X 0401 2桁コード `'01'`〜`'47'`）、`limit`（1〜20、既定10）、`cursor`（次ページ取得用トークン）
    - 出力: `results`（`corporate_number`, `name`, `legal_type`, `location`, `update_date`, `status`, `address_may_be_outdated`）、`total_count`, `next_cursor`, `data_as_of`, `attribution`
    - ※ ローカル Web-API モードでは略称展開や旧字体変換を自動実行しないため、曖昧な会社名は先に `normalize_company_name` に通してください（ホスト版DBでは完全一致・存続法人優先の2段階ランキングに加え、英数字・空白の半角/全角、主要旧字⇔新字、小書きカナ、ひらがな→カタカナ、略称・前後株にマッチし、1〜2文字は前方一致・3文字以上は部分一致で検索します）。
-3. **`lookup_corporate_by_number`**（MCP Apps UI `ui://corporate-card/mcp-app.html` 対応）
+5. **`lookup_corporate_by_number`**（MCP Apps UI `ui://corporate-card/mcp-app.html` 対応）
    - 入力: `corporate_number`（半角数字13桁）
    - 出力: `corporation`（`corporate_number`, `name`, `name_kana`, `legal_type`, `location`, `post_code`, `update_date`, `status` [`active` | `closed`], `close_date`, `close_cause`, `successor_corporate_number`, `address_may_be_outdated`）、`data_as_of`, `attribution`
-4. **`lookup_invoice_issuer`**（MCP Apps UI `ui://corporate-card/mcp-app.html` 対応・**ホスト版 / `DATA_SOURCE=db` 専用**）
+6. **`lookup_invoice_issuer`**（MCP Apps UI `ui://corporate-card/mcp-app.html` 対応・**ホスト版 / `DATA_SOURCE=db` 専用**）
    - 入力: `registration_number`（`T` + 半角数字13桁、例: `'T9340001026142'`）、`reference_date`（任意、`'YYYY-MM-DD'` 実在暦日）
    - 出力: `registration_number`, `status`（`registered` | `cancelled` | `expired` | `not_found`）、`business_type`（`corporation` | `individual` | `other` | `unknown`）、`registration_date`, `cancellation_date`, `expiration_date`, `corporate_name`, `location`, `was_registered_on_reference_date`, `data_as_of`, `attribution`, `tax_disclaimer`
    - **動作モード制約**: ホスト版（`https://houjin.mcp.sugu-kuru.co.jp/mcp`）またはローカル PostgreSQL モード（`DATA_SOURCE=db`）でのみ動作します。ローカル Web-API モード（`DATA_SOURCE=web-api`）では `DATA_UNAVAILABLE` を返します。
    - **個人事業者情報の非保持・非返却**: 個人事業者（`business_type: 'individual'`）については、氏名・屋号・通称・所在地をデータベースに一切保持せず、出力もしません（`corporate_name: null`, `location: null`）。
-5. **`validate_corporate_number`**（ローカル純粋関数・両モード対応）
+7. **`validate_corporate_number`**（ローカル純粋関数・両モード対応）
    - 入力: `corporate_number`（半角数字13桁）
    - 出力: `is_valid_format`, `is_valid_check_digit`, `error_reason`
    - 外部通信なしでモジュラス9（ウェイト1-2方式）のチェックデジットを計算検証します（※実在は保証しません）。

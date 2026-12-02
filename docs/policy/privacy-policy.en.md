@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated**: 2026-12-02
+**Last updated**: 2026-12-03
 
 > **This English version is a reference translation.** The official version is the Japanese text published at https://sugu-kuru.co.jp/mcp/houjin/privacy (the same text is in [privacy-policy.md](privacy-policy.md)). If there is any discrepancy between the Japanese and English versions, the Japanese version prevails.
 
@@ -23,8 +23,8 @@ The Service can be used in the following two ways, and the flow of data differs 
 
 ### 2.2 Self-hosted edition (run in your own environment)
 
-- If you start `npx @sugukuru/mcp-houjin-bangou` or similar in your own environment in local HTTP mode (default port `3001`), keep the data source setting (`DATA_SOURCE`) at its default value `web-api`, and set an NTA Web-API application ID that you obtained yourself (`NTA_APPLICATION_ID`), then corporate number lookups (`lookup_corporate_by_number`, `search_corporate_by_name`) are sent directly from your device to the NTA Corporate Number System Web-API.
-- In this mode, qualified invoice issuer lookups (`lookup_invoice_issuer`) are not available (that tool works only when connected to a database).
+- If you start `npx @sugukuru/mcp-houjin-bangou` or similar in your own environment in local HTTP mode (default port `3001`), keep the data source setting (`DATA_SOURCE`) at its default value `web-api`, and set an NTA Web-API application ID that you obtained yourself (`NTA_APPLICATION_ID`), then corporate number lookups (`lookup_corporate_by_number`, `search_corporate_by_name`, the corporate portion of `verify_counterparty`, and `enrich_corporate_batch`) are sent directly from your device to the NTA Corporate Number System Web-API (queries combining a non-corporate registration number without a corporate legal-entity keyword are never sent to the external Web-API to protect personal information).
+- In this mode, qualified invoice issuer lookups (`lookup_invoice_issuer` and invoice status checks within `verify_counterparty`) are not available (they work only when connected to a database).
 - In this case, no communication or data is sent to our servers. Information recorded by the NTA (IP address, application ID, access time, etc.) is handled under the NTA's own personal information protection policy.
 
 ---
@@ -35,7 +35,7 @@ The Service can be used in the following two ways, and the flow of data differs 
 
 For operational monitoring and troubleshooting, the hosted edition's application logs record the following items for each tool call:
 
-- The name of the tool called (e.g. `lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`)
+- The name of the tool called (e.g. `lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`, `verify_counterparty`, `enrich_corporate_batch`)
 - The number of results returned and the status (success or error type)
 - Processing time (milliseconds)
 
@@ -82,7 +82,7 @@ The qualified invoice issuer data includes the registration numbers of sole prop
   - For sole proprietors (type of person: individual), we load only the registration number (`T` + 13 digits), type of person, registration date, update date, cancellation date and expiration date into the database.
   - **We do not load, keep or output sole proprietors' names, common names, trade names (yago), the addresses stated in their requests for publication, or domestic/foreign business classification.**
 - **Restrictions on lookups**:
-  - The `lookup_invoice_issuer` tool performs only an exact-match lookup of one registration number (`T` + 13 digits) specified by the user. We do not provide listing, prefix search, range search or bulk output of sole proprietors' registration numbers.
+  - The `lookup_invoice_issuer` tool (and registration-number verification within `verify_counterparty`) performs only an exact-match lookup of one registration number (`T` + 13 digits) specified by the user (when `verify_counterparty` resolves to a sole proprietor or unknown entity classification, corporate name/address comparison is skipped and input name/address echoes are masked to `null`). We do not provide listing, prefix search, range search or bulk output of sole proprietors' registration numbers (`enrich_corporate_batch` operates strictly on Corporate Number public data for corporations only and rejects `T` + 13-digit registration numbers).
 - **Separation of database privileges**:
   - Database roles are separated into schema management, monthly data loading, and read-only access for the MCP server. The MCP server process is granted read-only privileges (`SELECT` only).
 

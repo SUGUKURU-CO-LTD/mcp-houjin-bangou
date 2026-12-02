@@ -18,7 +18,7 @@
 
 ## Quick Connect (Zero API Key — Hosted Edition)
 
-Connect immediately to **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** (all 5 tools + 4 prompts + interactive MCP Apps UI; listed on the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou) as `jp.co.sugu-kuru/mcp-houjin-bangou`):
+Connect immediately to **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** (all 7 tools + 4 prompts + interactive MCP Apps UI; listed on the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou) as `jp.co.sugu-kuru/mcp-houjin-bangou`):
 
 - **ChatGPT (Published Plugin)**:
   Open [**Japan Company & Invoice Check** on ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2) and connect with one click (no authentication required).
@@ -41,11 +41,13 @@ Connect immediately to **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** (all 5 tools
 
 An MCP server that enables Claude, ChatGPT, Cursor, Google Antigravity, VS Code Copilot, and any MCP-compatible client to:
 
-1. **Look up a Japanese corporation** by its 13-digit National Corporate Number (`lookup_corporate_by_number`), returning published name, furigana, head-office address, postal code, legal type, closure status/cause, successor corporate number (`successor_corporate_number`), and outdated-address flag (`address_may_be_outdated`).
-2. **Search corporations by name** (`search_corporate_by_name`) with optional 2-digit JIS prefecture filter (`01`–`47`), cursor-based pagination, 2-stage exact/active-first ranking, and automatic expansion across half/full-width ASCII & spaces (`Apple Japan` ⇔ `Ａｐｐｌｅ　Ｊａｐａｎ`), old/new kanji (`野村証券` ⇔ `野村證券`, `高橋` ⇔ `髙橋`), small/large katakana (`キャノン` ⇔ `キヤノン`, `富士フィルム` ⇔ `富士フイルム`), and hiragana-to-katakana (`すぐくる` → `スグクル`) in Hosted DB mode.
-3. **Verify a Qualified Invoice Issuer** by registration number (`lookup_invoice_issuer`, `T` + 13 digits), with optional factual registration check as of a specified reference date (`reference_date` → `was_registered_on_reference_date`).
-4. **Validate check digits locally** (`validate_corporate_number`) with zero external network calls.
-5. **Normalize fuzzy company names** (`normalize_company_name`) deterministically across Japanese corporate-name patterns (expansion and position swaps of `(株)` / `㈱` / `株式会社` and other legal entities, English-to-Japanese suffixes such as `K.K.` / `Co., Ltd.` / `LLC`, NFKC, 75 old-to-new kanji variants, IVS stripping, and whitespace canonicalization).
+1. **Look up a Japanese corporation** by its 13-digit National Corporate Number (`lookup_corporate_by_number`), returning published name, furigana, English name/address, head-office address, postal code, legal type, assignment/change dates, closure status/cause, successor corporate number (`successor_corporate_number`), and outdated-address flag (`address_may_be_outdated`).
+2. **Search corporations by name** (`search_corporate_by_name`) with optional 2-digit JIS prefecture filter (`01`–`47`), cursor-based pagination, 2-stage exact/active-first ranking, and automatic expansion across half/full-width ASCII & spaces (`Apple Japan` ⇔ `Ａｐｐｌｅ　Ｊａｐａｎ`), old/new kanji (`野村証券` ⇔ `野村證券`, `高橋` ⇔ `髙橋`), small/large katakana (`キャノン` ⇔ `キヤノン`, `富士フィルム` ⇔ `富士フイルム`), Zengin half-width kana (`ｶ)ｽｸﾞｸﾙ`), registered English names, and hiragana-to-katakana (`すぐくる` → `スグクル`) in Hosted DB mode.
+3. **Verify a Qualified Invoice Issuer** by registration number (`lookup_invoice_issuer`, `T` + 13 digits), with optional factual registration check as of a specified reference date (`reference_date` → `was_registered_on_reference_date`), multiple registration `periods`, and corporate `country` category.
+4. **One-shot counterparty audit** (`verify_counterparty`) cross-checking a single invoice/contract's company name, address, 13-digit corporate number, `T`+13-digit registration number, and `reference_date` in one deterministic call (covering 75 old/new kanji variants, prefix/suffix kabu, Zengin kana, kanji street-block numerals, `hihyoji` address flag, merger predecessor/successor lineage, and JCT period validity—strictly factual, no tax advice, sole-proprietor PII masked).
+5. **Batch corporate master enrichment** (`enrich_corporate_batch`) deduplicating and enriching up to 20 company names or 13-digit corporate numbers in one call using NTA Corporate Number data only (strictly no bulk JCT `T`-number lookups) with one-click TSV export.
+6. **Validate check digits locally** (`validate_corporate_number`) with zero external network calls.
+7. **Normalize fuzzy company names** (`normalize_company_name`) deterministically across Japanese corporate-name patterns (expansion and position swaps of `(株)` / `㈱` / `株式会社` and other legal entities, Zengin kana such as `ｶ)`, English-to-Japanese suffixes such as `K.K.` / `Co., Ltd.` / `LLC`, NFKC, 75 old-to-new kanji variants, IVS stripping, and whitespace canonicalization).
 
 ---
 
@@ -53,15 +55,15 @@ An MCP server that enables Claude, ChatGPT, Cursor, Google Antigravity, VS Code 
 
 ### 1. Hosted / PostgreSQL Mode (`DATA_SOURCE=db` — Remote Streamable HTTP)
 
-- Serves all 5 tools (including `lookup_invoice_issuer`) from a PostgreSQL 16 (`pg_trgm`) database populated monthly from the National Tax Agency's public bulk download datasets (all-records CSVs for Corporate Numbers and Qualified Invoice Issuers).
+- Serves all 7 tools (including `lookup_invoice_issuer`, full `verify_counterparty` invoice cross-check, and 2-stage `enrich_corporate_batch`) from a PostgreSQL 16 (`pg_trgm`) database populated monthly from the National Tax Agency's public bulk download datasets (all-records CSVs for Corporate Numbers and Qualified Invoice Issuers).
 - Requires zero API keys for end users and does not use an NTA Web-API Application ID at runtime.
 - Enforces `/mcp` `Origin` header allowlist verification, per-IP rate limiting (`Retry-After`), and 3-role database privilege separation (`houjin_admin`, `houjin_ingest`, `houjin_reader`).
 
 ### 2. Local / Self-Hosted Mode (HTTP)
 
 - Runs locally as a Streamable HTTP server (default port `3001`) using either:
-  - **NTA Web-API mode (`DATA_SOURCE=web-api`, default)**: Uses your own NTA Web-API Application ID (`NTA_APPLICATION_ID`) for corporate number lookups and searches. Note that `lookup_invoice_issuer` is not available in `web-api` mode (returns `DATA_UNAVAILABLE`) and requires `DATA_SOURCE=db` or the Hosted Edition.
-  - **Local PostgreSQL mode (`DATA_SOURCE=db`)**: Connects to your own PostgreSQL 16 database (`DATABASE_URL`) migrated via `npx @sugukuru/mcp-houjin-bangou` (`npm run db:migrate`) and populated via the bundled ingestion CLI (`src/ingest/cli.ts`), enabling all 5 tools locally.
+  - **NTA Web-API mode (`DATA_SOURCE=web-api`, default)**: Uses your own NTA Web-API Application ID (`NTA_APPLICATION_ID`) for corporate number lookups, searches, corporate-side `verify_counterparty`, and `enrich_corporate_batch`. Note that Qualified Invoice Issuer (`T`+13-digit) database verification (`lookup_invoice_issuer` and invoice status in `verify_counterparty`) is not available in `web-api` mode (`DATA_UNAVAILABLE`) and requires `DATA_SOURCE=db` or the Hosted Edition.
+  - **Local PostgreSQL mode (`DATA_SOURCE=db`)**: Connects to your own PostgreSQL 16 database (`DATABASE_URL`) migrated via `npx @sugukuru/mcp-houjin-bangou` (`npm run db:migrate`) and populated via the bundled ingestion CLI (`src/ingest/cli.ts`), enabling all 7 tools locally.
 
 ```bash
 # Run in local NTA Web-API mode (default port: 3001)
@@ -124,19 +126,21 @@ After starting the local HTTP server in a terminal (`http://localhost:3001/mcp`)
 
 ---
 
-## Tools (5)
+## Tools (7)
 
 | Tool | Purpose | Annotations (`readOnly` / `destructive` / `idempotent` / `openWorld`*) | Notes |
 |---|---|---|---|
-| `lookup_corporate_by_number` | Look up 1 corporation by 13-digit corporate number | `true` / `false` / `true` / `true` | Returns basic info, closure details, `successor_corporate_number`, and `address_may_be_outdated`. Linked to `ui://corporate-card/mcp-app.html`. |
-| `search_corporate_by_name` | Search corporations by name & filters | `true` / `false` / `true` / `true` | Optional `prefecture` (`01`–`47`), `limit` (`1`–`20`), and `cursor`. Call `normalize_company_name` first for abbreviated/fuzzy names. Linked to `ui://search-results/mcp-app.html`. |
-| `lookup_invoice_issuer` | Look up Qualified Invoice Issuer by `T` + 13 digits | `true` / `false` / `true` / `true` | Optional `reference_date` (`YYYY-MM-DD`) returns `was_registered_on_reference_date`. Requires Hosted Edition or `DATA_SOURCE=db`. Linked to `ui://corporate-card/mcp-app.html`. |
+| `lookup_corporate_by_number` | Look up 1 corporation by 13-digit corporate number | `true` / `false` / `true` / `true` | Returns basic info, EN name/address, assignment/change dates, closure details, `successor_corporate_number`, and `address_may_be_outdated`. Linked to `ui://corporate-card/mcp-app.html`. |
+| `search_corporate_by_name` | Search corporations by name & filters | `true` / `false` / `true` / `true` | Optional `prefecture` (`01`–`47`), `limit` (`1`–`20`), and `cursor`. Supports JP/EN/Zengin kana in Hosted DB mode. Linked to `ui://search-results/mcp-app.html`. |
+| `lookup_invoice_issuer` | Look up Qualified Invoice Issuer by `T` + 13 digits | `true` / `false` / `true` / `true` | Optional `reference_date` (`YYYY-MM-DD`) returns `was_registered_on_reference_date` + `periods`. Requires Hosted Edition or `DATA_SOURCE=db`. Linked to `ui://corporate-card/mcp-app.html`. |
+| `verify_counterparty` | 1-shot counterparty verification (name, address, corporate number, T-number, `reference_date`) | `true` / `false` / `true` / `true` | Deterministic diff check + merger predecessor/successor lineage + JCT validity & audit TSV copy. Linked to `ui://corporate-card/mcp-app.html`. |
+| `enrich_corporate_batch` | Batch corporate master deduplication & enrichment (max 20 corporations) | `true` / `false` / `true` / `true` | Corporate Number public data ONLY (no bulk T-number lookups); 2-stage matching + 1-click TSV export. Linked to `ui://search-results/mcp-app.html`. |
 | `validate_corporate_number` | Local Modulo-9 check-digit validation | `true` / `false` / `true` / `false` | Pure function; no DB or network access (both modes). |
 | `normalize_company_name` | Deterministic Japanese company-name normalization | `true` / `false` / `true` / `false` | Pure function; extracts `normalized_name`, `legal_type`, and `search_query_optimized` (both modes). |
 
 * **Note on `openWorld` annotation**:
 `openWorldHint` is declared by the server for each tool as metadata and is not sent by clients.
-- In accordance with directory submission guidelines for public/open-ended entities (v1.8+ specification), data lookup tools (`lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`) declare `openWorldHint: true` across both Hosted Edition and Local Mode.
+- In accordance with directory submission guidelines for public/open-ended entities (v1.8+ specification), data lookup tools (`lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`, `verify_counterparty`, `enrich_corporate_batch`) declare `openWorldHint: true` across both Hosted Edition and Local Mode.
 - Pure calculation tools (`validate_corporate_number`, `normalize_company_name`) declare `openWorldHint: false` in both modes as they operate purely in memory without external data lookups.
 
 ---

@@ -1,4 +1,4 @@
-# Claude Connectors Directory 提出用コピー（Phase 1 / 2026-12 更新版）
+# Claude Connectors Directory 提出用コピー（Phase 2 / v1.3.0 更新版）
 
 本書は、Claude Connectors Directory 管理画面（`https://claude.ai/directory/manage/japan-corporate-number-invoice-check/edit`）に登録する表示名・一言説明・詳細説明のコピー確定稿およびオペレーター向け更新手順書です。
 
@@ -43,37 +43,38 @@
 ・営業・情シス（CRM）：旧字体75字種・前後株・全半角・英語商号の表記揺れを正規化し取引先マスタを整備
 ・海外・英文取引：英語商号・英語所在地での逆引きや、法人の国内外区分（特定国外事業者等）の確認
 
-■ 主な機能（5ツール・4プロンプト・2UIカード）
-・社名検索：日本語／英語商号／フリガナ横断検索、都道府県絞り込み、2段階ランキング
-・法人番号照会：基本情報・英語表記・指定日／直近異動・閉鎖・承継先を取得
-・インボイス確認：T＋13桁の基準日有効性、複数登録期間履歴（展開表示）、法人向け国内外区分を確認
+■ 主な機能（7ツール・4プロンプト・2UIカード）
+・1ショット取引先突合（verify_counterparty）：社名・住所・法人番号・T番号・取引基準日を一括判定し稟議用TSVコピーを出力
+・法人マスタ一括名寄せ（enrich_corporate_batch）：最大20社の法人番号・正式商号・所在地を一括補完＆1クリックTSV出力（T番号一括照会は不可）
+・社名検索／法人番号照会：日本語・英語・フリガナ横断検索、指定日／直近異動・閉鎖・合併承継先を取得
+・インボイス確認：T＋13桁の基準日有効性、複数登録期間履歴、法人向け国内外区分を確認
 ・チェックデジット検証／会社名正規化（全銀カナ展開対応・外部通信なし）
 
 ■ 質問例
-・「ｶ)ｽｸﾞｸﾙの法人番号・正式所在地・インボイス登録期間を教えて」
-・「T9340001026142 は 2026年10月1日時点で有効でしたか？」
+・「請求書の『(株)スグクル / 鹿児島県霧島市国分中央1-2-32 / T9340001026142』を2026-10-01基準で一括突合して」
+・「取引先リスト10社の正式商号・法人番号・本店所在地を一括で名寄せして」
 ・「3010001200818 の直近状態と合併承継先を調べて」
 
 ■ ご注意・プライバシー（提供：スグクル株式会社）
 ・国税庁公表全件データを月1回更新（非公式アプリ）。data_as_ofと出典を表示。
-・入力語・番号はアプリログ非記録。個人事業者の氏名・屋号・所在地・国内外区分は保持・返却せず、T番号は1件完全一致のみ。
+・入力語・番号はアプリログ非記録。個人事業者の氏名・屋号・所在地・国内外区分は保持・返却せず、T番号は1件完全一致のみ（一括照会不可）。
 ・公表事実の確認専用であり、仕入税額控除等の税務判断は行いません。
 
 ---
 
-[English] Look up Japanese companies (5.73M+) by Japanese/English name, Zengin half-width kana, or 13-digit Corporate Number, inspect assignment/latest change dates & merger lineage, and verify JCT T-numbers across multiple registration periods & foreign business categories (corporations only)—no auth required.
+[English] Verify Japanese counterparties in 1 shot (name, address, 13-digit Corporate Number, JCT T-number & reference_date), enrich up to 20 corporations in batch (Corporate Number data only), or search 5.73M+ entities by JP/EN/Zengin kana—no auth required.
 
-Capabilities (5 Tools, 4 Prompts, 2 MCP Apps UI Views):
-• Search by JP/EN name or Zengin kana with variant normalization & prefecture filter
-• Retrieve official JP/EN name & address, assignment/change signals & merger successors
-• Verify T-numbers on reference_date with timeline disclosure, popover help & smooth view transitions
+Capabilities (7 Tools, 4 Prompts, 2 MCP Apps UI Views):
+• verify_counterparty: 1-shot audit of name/address/number/T-number/date, merger lineage & TSV copy
+• enrich_corporate_batch: 20-company batch master enrichment & 1-click TSV export (no bulk T-numbers)
+• Search/lookup JP/EN corporate records & single JCT T-number timelines
 
-Privacy (SUGUKURU CO., LTD., independent of NTA): Monthly NTA bulk data with data_as_of; zero query logging; sole-proprietor names/addresses/country never stored or output; single T-number lookup only; factual data only (no tax advice).
+Privacy (SUGUKURU CO., LTD., independent of NTA): Monthly NTA bulk data with data_as_of; zero query logging; sole-proprietor PII never stored/output; factual data only (no tax advice).
 ```
 
 - **実測文字数（Node.js 検証結果）**:
-  - **LF 改行時**: **1,801 文字**（`<= 2,000`）
-  - **CRLF 改行時**: **1,836 文字**（`<= 2,000`、余裕 164 文字）
+  - **LF 改行時**: **1,858 文字**（`<= 2,000`）
+  - **CRLF 改行時**: **1,894 文字**（`<= 2,000`、余裕 106 文字）
 
 ---
 
@@ -104,6 +105,6 @@ Privacy (SUGUKURU CO., LTD., independent of NTA): Monthly NTA bulk data with dat
    - `https://claude.ai/directory/manage/japan-corporate-number-invoice-check/edit`
 2. **Display Name** 欄にセクション `1.1` のテキスト（`法人・取引先・インボイス照会` / 14 文字）を貼り付ける（URL スラッグ `japan-corporate-number-invoice-check` は変更しない）。
 3. **Short Description** 欄にセクション `1.2` のテキスト（192 文字）を貼り付ける。
-4. **Full Description** 欄にセクション `1.3` のテキスト（LF 1,801 文字 / CRLF 1,836 文字）を貼り付け、フォーム上の文字数カウンタが上限（2,000 文字）以内であることを確認する。
+4. **Full Description** 欄にセクション `1.3` のテキスト（LF 1,858 文字 / CRLF 1,894 文字）を貼り付け、フォーム上の文字数カウンタが上限（2,000 文字）以内であることを確認する。
 5. 必要に応じて `docs/submission/screenshot-plan.md` に基づく最新スクリーンショットを添付し、内容を保存・提出する（公開済みコネクタの Display Name 変更は Anthropic 側の再審査対象となります）。
 6. Anthropic から審査承認・掲載完了の通知を受け取るまで、`corp1/src/content/mcpCatalog.ts` の `claudeDirectoryListed: false` は **変更しない**。承認確認後に別 PR で `true` へ更新する。

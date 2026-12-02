@@ -193,17 +193,19 @@ async function setupClient(customLogger?: McpLogger): Promise<Client> {
 }
 
 describe('MCP Tools integration (via in-memory transport with listTools AJV active)', () => {
-  it('tools/list returns 5 tools with strict additionalProperties: false on every inputSchema', async () => {
+  it('tools/list returns 7 tools with strict additionalProperties: false on every inputSchema', async () => {
     const client = await setupClient();
     const result = await client.listTools();
-    expect(result.tools.length).toBe(5);
+    expect(result.tools.length).toBe(7);
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual([
+      'enrich_corporate_batch',
       'lookup_corporate_by_number',
       'lookup_invoice_issuer',
       'normalize_company_name',
       'search_corporate_by_name',
       'validate_corporate_number',
+      'verify_counterparty',
     ]);
     for (const tool of result.tools) {
       expect(tool.inputSchema.additionalProperties).toBe(false);
@@ -220,6 +222,14 @@ describe('MCP Tools integration (via in-memory transport with listTools AJV acti
       {
         name: 'search_corporate_by_name',
         arguments: { name: 'テスト', __sidenote: 'inject' },
+      },
+      {
+        name: 'verify_counterparty',
+        arguments: { name: '株式会社テスト', __sidenote: 'inject' },
+      },
+      {
+        name: 'enrich_corporate_batch',
+        arguments: { items: [{ name: '株式会社テスト' }], __sidenote: 'inject' },
       },
       {
         name: 'validate_corporate_number',

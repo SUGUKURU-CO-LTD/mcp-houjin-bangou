@@ -33,14 +33,16 @@ describe('MCP Contract Snapshot Tests (SLA2-328)', () => {
 
       expect(response).toMatchSnapshot();
 
-      expect(response.tools).toHaveLength(5);
+      expect(response.tools).toHaveLength(7);
       const toolNames = response.tools.map((t) => t.name).sort();
       expect(toolNames).toEqual([
+        'enrich_corporate_batch',
         'lookup_corporate_by_number',
         'lookup_invoice_issuer',
         'normalize_company_name',
         'search_corporate_by_name',
         'validate_corporate_number',
+        'verify_counterparty',
       ]);
 
       for (const tool of response.tools) {
@@ -53,12 +55,16 @@ describe('MCP Contract Snapshot Tests (SLA2-328)', () => {
       const numberTool = response.tools.find((t) => t.name === 'lookup_corporate_by_number');
       const searchTool = response.tools.find((t) => t.name === 'search_corporate_by_name');
       const invoiceTool = response.tools.find((t) => t.name === 'lookup_invoice_issuer');
+      const verifyTool = response.tools.find((t) => t.name === 'verify_counterparty');
+      const batchTool = response.tools.find((t) => t.name === 'enrich_corporate_batch');
       const validateTool = response.tools.find((t) => t.name === 'validate_corporate_number');
       const normalizeTool = response.tools.find((t) => t.name === 'normalize_company_name');
 
       expect(numberTool?.annotations?.openWorldHint).toBe(true);
       expect(searchTool?.annotations?.openWorldHint).toBe(true);
       expect(invoiceTool?.annotations?.openWorldHint).toBe(true);
+      expect(verifyTool?.annotations?.openWorldHint).toBe(true);
+      expect(batchTool?.annotations?.openWorldHint).toBe(true);
       expect(validateTool?.annotations?.openWorldHint).toBe(false);
       expect(normalizeTool?.annotations?.openWorldHint).toBe(false);
 
@@ -83,6 +89,20 @@ describe('MCP Contract Snapshot Tests (SLA2-328)', () => {
             'openai/outputTemplate'?: string;
           }
         | undefined;
+      const verifyMeta = verifyTool?._meta as
+        | {
+            ui?: { resourceUri?: string; visibility?: string[] };
+            'ui/resourceUri'?: string;
+            'openai/outputTemplate'?: string;
+          }
+        | undefined;
+      const batchMeta = batchTool?._meta as
+        | {
+            ui?: { resourceUri?: string; visibility?: string[] };
+            'ui/resourceUri'?: string;
+            'openai/outputTemplate'?: string;
+          }
+        | undefined;
 
       expect(numberMeta?.ui?.resourceUri).toBe('ui://corporate-card/mcp-app.html');
       expect(numberMeta?.ui?.visibility).toEqual(['model', 'app']);
@@ -93,6 +113,12 @@ describe('MCP Contract Snapshot Tests (SLA2-328)', () => {
       expect(invoiceMeta?.ui?.resourceUri).toBe('ui://corporate-card/mcp-app.html');
       expect(invoiceMeta?.ui?.visibility).toEqual(['model', 'app']);
       expect(invoiceMeta?.['openai/outputTemplate']).toBe('ui://corporate-card/mcp-app.html');
+      expect(verifyMeta?.ui?.resourceUri).toBe('ui://corporate-card/mcp-app.html');
+      expect(verifyMeta?.ui?.visibility).toEqual(['model', 'app']);
+      expect(verifyMeta?.['openai/outputTemplate']).toBe('ui://corporate-card/mcp-app.html');
+      expect(batchMeta?.ui?.resourceUri).toBe('ui://search-results/mcp-app.html');
+      expect(batchMeta?.ui?.visibility).toEqual(['model', 'app']);
+      expect(batchMeta?.['openai/outputTemplate']).toBe('ui://search-results/mcp-app.html');
       expect(validateTool?._meta).toBeUndefined();
       expect(normalizeTool?._meta).toBeUndefined();
     });
@@ -106,12 +132,16 @@ describe('MCP Contract Snapshot Tests (SLA2-328)', () => {
       const numberTool = response.tools.find((t) => t.name === 'lookup_corporate_by_number');
       const searchTool = response.tools.find((t) => t.name === 'search_corporate_by_name');
       const invoiceTool = response.tools.find((t) => t.name === 'lookup_invoice_issuer');
+      const verifyTool = response.tools.find((t) => t.name === 'verify_counterparty');
+      const batchTool = response.tools.find((t) => t.name === 'enrich_corporate_batch');
       const validateTool = response.tools.find((t) => t.name === 'validate_corporate_number');
       const normalizeTool = response.tools.find((t) => t.name === 'normalize_company_name');
 
       expect(numberTool?.annotations?.openWorldHint).toBe(true);
       expect(searchTool?.annotations?.openWorldHint).toBe(true);
       expect(invoiceTool?.annotations?.openWorldHint).toBe(true);
+      expect(verifyTool?.annotations?.openWorldHint).toBe(true);
+      expect(batchTool?.annotations?.openWorldHint).toBe(true);
       expect(validateTool?.annotations?.openWorldHint).toBe(false);
       expect(normalizeTool?.annotations?.openWorldHint).toBe(false);
     });

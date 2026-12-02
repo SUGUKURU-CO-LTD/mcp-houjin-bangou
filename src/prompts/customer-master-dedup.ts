@@ -63,6 +63,7 @@ export function registerCustomerMasterDedupPrompt(
 会社名: ${parsed.target_company_name}${addressPart}
 
 【実行手順】
+0. 単一取引先の社名・住所・インボイス状態まで1回で突合する場合は verify_counterparty ツール（name, address）を、複数社まとめて法人マスタ名寄せする場合は enrich_corporate_batch ツールを利用できます（段階的に照合する場合は以下の手順 1〜4 を実行してください）。
 1. normalize_company_name ツールに対象会社名を渡し、正規化商号（normalized_name）と検索最適化名（search_query_optimized）を取得（全銀協半角カナ略語「ｶ)」等にも対応）
 2. search_corporate_by_name ツールに search_query_optimized（英語表記・全銀協カナ入力時は元の検索語も活用）を渡して検索（照合用住所から都道府県が特定できる場合は、JIS X 0401 の2桁コード 01〜47 を prefecture に指定）
 3. 候補法人の lookup_corporate_by_number ツールで公表情報を取得し、照合用住所や商号・英語表記（en_name）・フリガナと照らし合わせて同定（address_may_be_outdated が true の場合は住居表示実施による住所表記差の可能性を考慮し、assignment_date / change_date / process_label や、閉鎖法人の場合は successor_corporate_number による承継先の有無も確認）

@@ -20,9 +20,11 @@ import { normalizeAndValidateCorporateNumber } from '../domain/check-digit.js';
 import { kindLabel } from '../domain/kind-codes.js';
 import { closeCauseLabel } from '../domain/close-cause-codes.js';
 import { processLabel } from '../domain/process-codes.js';
+import type { Corporation } from '../domain/corporate-number.js';
 import { getToolAnnotations, type DataSourceMode } from '../domain/tool-annotations.js';
 import {
   buildEnglishAddress,
+  type CorporationInfo,
   type DbCorporateDataProvider,
 } from '../repository/corporate-repository.js';
 import {
@@ -131,6 +133,93 @@ function nonEmptyOrNull(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const trimmed = value.trim();
   return trimmed !== '' ? trimmed : null;
+}
+
+export function toStrictCorporationInfoOutput(
+  corp: CorporationInfo,
+): LookupByNumberOutput['corporation'] {
+  const rawDbCorp = corp as CorporationInfo & {
+    successorCorporateNumber?: string | null;
+    successor_corporate_number?: string | null;
+  };
+  const rawSuccessor =
+    rawDbCorp.successor_corporate_number ?? rawDbCorp.successorCorporateNumber ?? null;
+  const successorCorporateNumber =
+    rawSuccessor && rawSuccessor.trim() !== '' ? rawSuccessor.trim() : null;
+
+  return {
+    corporate_number: corp.corporate_number,
+    name: corp.name,
+    name_kana: nonEmptyOrNull(corp.name_kana),
+    en_name: nonEmptyOrNull(corp.en_name),
+    en_address: nonEmptyOrNull(corp.en_address),
+    legal_type: corp.legal_type,
+    location: corp.location,
+    post_code: nonEmptyOrNull(corp.post_code),
+    assignment_date: nonEmptyOrNull(corp.assignment_date),
+    update_date: corp.update_date,
+    change_date: nonEmptyOrNull(corp.change_date),
+    process_code: nonEmptyOrNull(corp.process_code),
+    process_label: nonEmptyOrNull(corp.process_label),
+    status: corp.status,
+    close_date: nonEmptyOrNull(corp.close_date),
+    close_cause: nonEmptyOrNull(corp.close_cause),
+    successor_corporate_number: successorCorporateNumber,
+    address_may_be_outdated: corp.address_may_be_outdated,
+  };
+}
+
+export function mapNtaRawCorporationToOutput(
+  rawCorp: Corporation,
+): LookupByNumberOutput['corporation'] {
+  const isClosed =
+    (rawCorp.close_date && rawCorp.close_date.trim() !== '') ||
+    (rawCorp.close_cause && rawCorp.close_cause.trim() !== '');
+
+  const closeDate =
+    rawCorp.close_date && rawCorp.close_date.trim() !== '' ? rawCorp.close_date.trim() : null;
+
+  const closeCause =
+    rawCorp.close_cause && rawCorp.close_cause.trim() !== ''
+      ? closeCauseLabel(rawCorp.close_cause.trim(), 'ja')
+      : null;
+
+  const successorCorporateNumber =
+    rawCorp.successor_corporate_number && rawCorp.successor_corporate_number.trim() !== ''
+      ? rawCorp.successor_corporate_number.trim()
+      : null;
+
+  const location =
+    rawCorp.address_outside && rawCorp.address_outside.trim() !== ''
+      ? rawCorp.address_outside.trim()
+      : `${rawCorp.prefecture_name ?? ''}${rawCorp.city_name ?? ''}${rawCorp.street_number ?? ''}`;
+
+  const processCode = nonEmptyOrNull(rawCorp.process);
+
+  return {
+    corporate_number: rawCorp.corporate_number,
+    name: rawCorp.name,
+    name_kana: nonEmptyOrNull(rawCorp.furigana),
+    en_name: nonEmptyOrNull(rawCorp.en_name),
+    en_address: buildEnglishAddress(
+      rawCorp.en_address_outside,
+      rawCorp.en_city_name,
+      rawCorp.en_prefecture_name,
+    ),
+    legal_type: kindLabel(rawCorp.kind, 'ja'),
+    location,
+    post_code: nonEmptyOrNull(rawCorp.post_code),
+    assignment_date: nonEmptyOrNull(rawCorp.assignment_date),
+    update_date: rawCorp.update_date,
+    change_date: nonEmptyOrNull(rawCorp.change_date),
+    process_code: processCode,
+    process_label: processCode ? processLabel(processCode, 'ja') : null,
+    status: isClosed ? 'closed' : 'active',
+    close_date: closeDate,
+    close_cause: closeCause,
+    successor_corporate_number: successorCorporateNumber,
+    address_may_be_outdated: rawCorp.hihyoji === '1',
+  };
 }
 
 function buildSummaryText(

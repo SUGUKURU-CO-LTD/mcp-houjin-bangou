@@ -25,6 +25,18 @@ describe('getToolAnnotations', () => {
     expect(invoice.title).toBe('Look up Registered Invoice Issuer by T-number');
     expect(invoice.openWorldHint).toBe(true);
 
+    const verify = getToolAnnotations('verify_counterparty', 'web-api');
+    expect(verify.readOnlyHint).toBe(true);
+    expect(verify.destructiveHint).toBe(false);
+    expect(verify.idempotentHint).toBe(true);
+    expect(verify.openWorldHint).toBe(true);
+
+    const batch = getToolAnnotations('enrich_corporate_batch', 'web-api');
+    expect(batch.readOnlyHint).toBe(true);
+    expect(batch.destructiveHint).toBe(false);
+    expect(batch.idempotentHint).toBe(true);
+    expect(batch.openWorldHint).toBe(true);
+
     const validate = getToolAnnotations('validate_corporate_number', 'web-api');
     expect(validate.openWorldHint).toBe(false);
 
@@ -43,6 +55,12 @@ describe('getToolAnnotations', () => {
     expect(invoice.title).toBe('Look up Registered Invoice Issuer by T-number');
     expect(invoice.openWorldHint).toBe(true);
 
+    const verify = getToolAnnotations('verify_counterparty', 'db');
+    expect(verify.openWorldHint).toBe(true);
+
+    const batch = getToolAnnotations('enrich_corporate_batch', 'db');
+    expect(batch.openWorldHint).toBe(true);
+
     const validate = getToolAnnotations('validate_corporate_number', 'db');
     expect(validate.openWorldHint).toBe(false);
 
@@ -55,6 +73,8 @@ describe('getToolAnnotations', () => {
       'lookup_corporate_by_number',
       'search_corporate_by_name',
       'lookup_invoice_issuer',
+      'verify_counterparty',
+      'enrich_corporate_batch',
       'validate_corporate_number',
       'normalize_company_name',
     ] as const;

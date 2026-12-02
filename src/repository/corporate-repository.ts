@@ -40,6 +40,11 @@ import {
   hiraganaToKatakana,
   sanitizeCompanyNameInput,
 } from '../domain/normalizer.js';
+import {
+  compareCounterpartyAddress,
+  compareCounterpartyName,
+  extractLeadingPrefecture,
+} from '../domain/counterparty-matcher.js';
 import { encodeNameSearchCursor, validateNameSearchCursor } from '../lib/pagination.js';
 import { NTA_CORPORATE_HOST_ATTRIBUTION } from '../lib/tool-response.js';
 
@@ -686,6 +691,332 @@ export interface CorporateError {
   message: string;
 }
 
+export type BatchItemResolutionStatus = 'matched' | 'ambiguous' | 'not_found' | 'invalid_input';
+export type BatchMatchConfidence = 'exact' | 'normalized' | 'core_or_address' | 'none';
+
+export interface BatchEnrichQueryInput {
+  index: number;
+  name: string | null;
+  corporate_number: string | null;
+  prefecture: string | null;
+  address_hint: string | null;
+  invalid_reason?: string | null;
+}
+
+export interface BatchEnrichResolvedItem {
+  index: number;
+  status: BatchItemResolutionStatus;
+  match_confidence: BatchMatchConfidence;
+  corporation: CorporationInfo | null;
+  candidates: SearchCorporationItem[];
+  notes: string[];
+}
+
+export interface BatchEnrichDbResult {
+  items: BatchEnrichResolvedItem[];
+  data_as_of: string;
+  attribution: string;
+}
+
+export function mapDbRowToCorporationInfo(
+  row: typeof corporateNumbers.$inferSelect,
+): CorporationInfo {
+  const isClosed = Boolean(row.closeDate || row.closeCause);
+  const locationParts = [
+    row.prefectureName,
+    row.cityName,
+    row.streetNumber,
+    row.addressOutside,
+  ].filter(Boolean);
+  const location = locationParts.join('') || '所在地不明';
+
+  const successorVal = nonEmptyOrNull(row.successorCorporateNumber);
+  const enName = nonEmptyOrNull(row.enName);
+  const enAddress = buildEnglishAddress(row.enAddressOutside, row.enCityName, row.enPrefectureName);
+  const assignmentDate = nonEmptyOrNull(row.assignmentDate);
+  const changeDate = nonEmptyOrNull(row.changeDate);
+  const processCode = nonEmptyOrNull(row.process);
+  const processLabelJa = processCode ? processLabel(processCode, 'ja') : null;
+
+  const info = {
+    corporate_number: row.corporateNumber,
+    name: row.name,
+    name_kana: nonEmptyOrNull(row.furigana),
+    en_name: enName,
+    en_address: enAddress,
+    legal_type: kindLabel(row.kind),
+    location,
+    post_code: nonEmptyOrNull(row.postCode),
+    assignment_date: assignmentDate,
+    update_date: row.updateDate,
+    change_date: changeDate,
+    process_code: processCode,
+    process_label: processLabelJa,
+    status: (isClosed ? 'closed' : 'active') as 'active' | 'closed',
+    close_date: nonEmptyOrNull(row.closeDate),
+    close_cause: row.closeCause ? closeCauseLabel(row.closeCause) : null,
+    ...(successorVal !== null ? { successor_corporate_number: successorVal } : {}),
+    address_may_be_outdated: row.hihyoji === '1',
+  } as CorporationInfo;
+
+  // camelCase アクセサを非列挙プロパティとして定義し、strict OutputSchema (additionalProperties: false) と両立させる
+  Object.defineProperty(info, 'successorCorporateNumber', {
+    value: successorVal,
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
+
+  return info;
+}
+
+export function mapCorporationInfoToSearchItem(corp: CorporationInfo): SearchCorporationItem {
+  return {
+    corporate_number: corp.corporate_number,
+    name: corp.name,
+    en_name: corp.en_name,
+    legal_type: corp.legal_type,
+    location: corp.location,
+    update_date: corp.update_date,
+    status: corp.status,
+    address_may_be_outdated: corp.address_may_be_outdated,
+  };
+}
+
+/**
+ * 商号検索候補群から、名称・英語名・フリガナ・所在地ヒント・存続状態に基づき
+ * 単一法人の特定 (matched) / 候補複数・要確認 (ambiguous) / 該当なし (not_found) を決定論的に判定する。
+ * DB モード・Web-API モード双方で共通利用する。
+ */
+export function resolveCorporateCandidates(
+  candidatesInput: ReadonlyArray<CorporationInfo>,
+  targetName: string,
+  addressHint?: string | null,
+): {
+  status: 'matched' | 'ambiguous' | 'not_found';
+  match_confidence: BatchMatchConfidence;
+  corporation: CorporationInfo | null;
+  candidates: SearchCorporationItem[];
+  notes: string[];
+} {
+  if (candidatesInput.length === 0) {
+    return {
+      status: 'not_found',
+      match_confidence: 'none',
+      corporation: null,
+      candidates: [],
+      notes: [],
+    };
+  }
+
+  // 重複除去
+  const deduped: CorporationInfo[] = [];
+  const seenNums = new Set<string>();
+  for (const c of candidatesInput) {
+    if (seenNums.has(c.corporate_number)) continue;
+    seenNums.add(c.corporate_number);
+    deduped.push(c);
+  }
+
+  const cleanHint = addressHint?.trim() ?? '';
+  const scored = deduped.map((corp) => {
+    const nameComp = compareCounterpartyName(targetName, corp.name, {
+      officialEnName: corp.en_name,
+      officialKana: corp.name_kana,
+    });
+    const addrComp =
+      cleanHint !== ''
+        ? compareCounterpartyAddress(cleanHint, corp.location, {
+            officialEnAddress: corp.en_address,
+            officialPostCode: corp.post_code,
+            addressMayBeOutdated: corp.address_may_be_outdated,
+          })
+        : null;
+
+    const nameTier =
+      nameComp.status === 'exact'
+        ? 0
+        : nameComp.status === 'normalized_match'
+          ? 1
+          : nameComp.status === 'partial_match'
+            ? 2
+            : 3;
+
+    const addrTier =
+      addrComp === null
+        ? 2
+        : addrComp.status === 'exact' || addrComp.status === 'normalized_match'
+          ? 0
+          : addrComp.status === 'partial_match'
+            ? 1
+            : 3;
+
+    return {
+      corp,
+      nameComp,
+      addrComp,
+      isActive: corp.status === 'active',
+      nameTier,
+      addrTier,
+    };
+  });
+
+  scored.sort((a, b) => {
+    if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+    if (a.nameTier !== b.nameTier) return a.nameTier - b.nameTier;
+    if (a.addrTier !== b.addrTier) return a.addrTier - b.addrTier;
+    return a.corp.corporate_number.localeCompare(b.corp.corporate_number);
+  });
+
+  const topSummaryCandidates = scored
+    .slice(0, 5)
+    .map((s) => mapCorporationInfoToSearchItem(s.corp));
+
+  const buildMatchedNotes = (
+    item: (typeof scored)[number],
+    extraNotes: string[] = [],
+  ): string[] => {
+    const notes: string[] = [...extraNotes, ...item.nameComp.differences];
+    if (item.corp.status === 'closed') {
+      const succ = item.corp.successor_corporate_number ?? item.corp.successorCorporateNumber;
+      notes.push(
+        succ
+          ? `閉鎖法人（承継先法人番号: ${succ}）`
+          : `閉鎖法人${item.corp.close_cause ? `（${item.corp.close_cause}）` : ''}`,
+      );
+    }
+    return Array.from(new Set(notes));
+  };
+
+  // 1. 存続中かつ完全一致・正規化一致 (nameTier <= 1)
+  const activeStrong = scored.filter((s) => s.isActive && s.nameTier <= 1);
+  if (activeStrong.length === 1) {
+    const winner = activeStrong[0]!;
+    return {
+      status: 'matched',
+      match_confidence: winner.nameTier === 0 ? 'exact' : 'normalized',
+      corporation: winner.corp,
+      candidates: [],
+      notes: buildMatchedNotes(winner),
+    };
+  }
+  if (activeStrong.length > 1) {
+    if (cleanHint !== '') {
+      const addrExact = activeStrong.filter((s) => s.addrTier === 0);
+      if (addrExact.length === 1) {
+        const winner = addrExact[0]!;
+        return {
+          status: 'matched',
+          match_confidence: 'core_or_address',
+          corporation: winner.corp,
+          candidates: [],
+          notes: buildMatchedNotes(winner, ['所在地ヒントにより同名法人から特定']),
+        };
+      }
+      const addrPartial = activeStrong.filter((s) => s.addrTier <= 1);
+      if (addrPartial.length === 1) {
+        const winner = addrPartial[0]!;
+        return {
+          status: 'matched',
+          match_confidence: 'core_or_address',
+          corporation: winner.corp,
+          candidates: [],
+          notes: buildMatchedNotes(winner, ['所在地ヒント（市区町村一致）により同名法人から特定']),
+        };
+      }
+    }
+    return {
+      status: 'ambiguous',
+      match_confidence: 'none',
+      corporation: null,
+      candidates: activeStrong.slice(0, 5).map((s) => mapCorporationInfoToSearchItem(s.corp)),
+      notes: [`同名の存続法人が複数存在します（候補 ${activeStrong.length} 件）`],
+    };
+  }
+
+  // 2. 存続中のコア一致・前後株反転一致 (nameTier === 2)
+  const activePartial = scored.filter((s) => s.isActive && s.nameTier === 2);
+  const activeOther = scored.filter((s) => s.isActive && s.nameTier > 2);
+  if (activePartial.length === 1 && activeOther.length === 0) {
+    const winner = activePartial[0]!;
+    return {
+      status: 'matched',
+      match_confidence: 'core_or_address',
+      corporation: winner.corp,
+      candidates: [],
+      notes: buildMatchedNotes(winner),
+    };
+  }
+  if (activePartial.length >= 1) {
+    if (cleanHint !== '') {
+      const addrMatched = activePartial.filter((s) => s.addrTier <= 1);
+      if (addrMatched.length === 1) {
+        const winner = addrMatched[0]!;
+        return {
+          status: 'matched',
+          match_confidence: 'core_or_address',
+          corporation: winner.corp,
+          candidates: [],
+          notes: buildMatchedNotes(winner, ['所在地ヒントにより候補から特定']),
+        };
+      }
+    }
+    return {
+      status: 'ambiguous',
+      match_confidence: 'none',
+      corporation: null,
+      candidates: topSummaryCandidates,
+      notes: ['複数の候補法人が該当するため一意に特定できません'],
+    };
+  }
+
+  // 3. 存続法人が部分一致 (nameTier === 3) で存在する場合、閉鎖法人に誤吸着させず候補提示 (ambiguous) とする
+  if (activeOther.length > 0) {
+    return {
+      status: 'ambiguous',
+      match_confidence: 'none',
+      corporation: null,
+      candidates: topSummaryCandidates,
+      notes: ['完全一致する法人がなく、部分一致する候補法人が存在します'],
+    };
+  }
+
+  // 4. 閉鎖法人のみヒットした場合: 完全一致・正規化一致・コア一致が1社のみなら閉鎖法人として特定
+  const closedStrongOrPartial = scored.filter((s) => !s.isActive && s.nameTier <= 2);
+  if (closedStrongOrPartial.length === 1 && scored.length === 1) {
+    const winner = closedStrongOrPartial[0]!;
+    return {
+      status: 'matched',
+      match_confidence:
+        winner.nameTier === 0 ? 'exact' : winner.nameTier === 1 ? 'normalized' : 'core_or_address',
+      corporation: winner.corp,
+      candidates: [],
+      notes: buildMatchedNotes(winner),
+    };
+  }
+  if (closedStrongOrPartial.length > 1 && cleanHint !== '') {
+    const addrMatched = closedStrongOrPartial.filter((s) => s.addrTier <= 1);
+    if (addrMatched.length === 1) {
+      const winner = addrMatched[0]!;
+      return {
+        status: 'matched',
+        match_confidence: 'core_or_address',
+        corporation: winner.corp,
+        candidates: [],
+        notes: buildMatchedNotes(winner, ['所在地ヒントにより閉鎖法人を特定']),
+      };
+    }
+  }
+
+  return {
+    status: 'ambiguous',
+    match_confidence: 'none',
+    corporation: null,
+    candidates: topSummaryCandidates,
+    notes: ['閉鎖法人を含む複数の候補が存在します'],
+  };
+}
+
 export interface CorporateDataProvider {
   readonly mode: 'db' | 'web-api';
   lookupByNumber(corporateNumber: string): Promise<Result<LookupCorporateResult, CorporateError>>;
@@ -695,6 +1026,61 @@ export interface CorporateDataProvider {
     cursor?: string,
     limit?: number,
   ): Promise<Result<SearchCorporateResult, CorporateError>>;
+}
+
+interface BatchNameSearchPlan {
+  req: BatchEnrichQueryInput;
+  trimmedName: string;
+  isShortQuery: boolean;
+  effectivePref: string | null;
+  isExplicitPref: boolean;
+  variants: string[];
+  priorityNames: string[];
+  priorityNameSet: Set<string>;
+  enVariants: string[];
+  furiganaPlan: FuriganaSearchVariants;
+  priorityFuriganaSet: Set<string>;
+}
+
+function doesRowMatchBatchStage2Plan(
+  row: typeof corporateNumbers.$inferSelect,
+  plan: BatchNameSearchPlan,
+): boolean {
+  if (row.process === '99') return false;
+  if (
+    plan.isExplicitPref &&
+    plan.effectivePref !== null &&
+    row.prefectureCode !== plan.effectivePref
+  ) {
+    return false;
+  }
+  const lowerName = row.name.toLowerCase();
+  for (const v of plan.variants) {
+    if (plan.isShortQuery ? row.name.startsWith(v) : lowerName.includes(v.toLowerCase())) {
+      return true;
+    }
+  }
+  if (row.enName) {
+    const lowerEn = row.enName.toLowerCase();
+    for (const ev of plan.enVariants) {
+      if (lowerEn.includes(ev.toLowerCase())) {
+        return true;
+      }
+    }
+  }
+  if (row.furigana) {
+    const lowerFuri = row.furigana.toLowerCase();
+    for (const fv of plan.furiganaPlan.stage2Furigana) {
+      if (
+        plan.isShortQuery || codePointLength(fv) < 3
+          ? row.furigana.startsWith(fv)
+          : lowerFuri.includes(fv.toLowerCase())
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -723,6 +1109,515 @@ export class DbCorporateDataProvider implements CorporateDataProvider {
 
     const first = versions[0];
     return first ?? null;
+  }
+
+  /**
+   * 0件・該当なし時を含め、現在 active な法人データセットの基準日 (data_as_of) を取得する
+   */
+  async getActiveDataAsOf(): Promise<Result<string, CorporateError>> {
+    try {
+      const activeVersion = await this.getActiveVersion();
+      if (!activeVersion) {
+        return Result.err({
+          code: 'INTERNAL_ERROR',
+          message: 'Active corporate dataset not found in database',
+        });
+      }
+      return Result.ok(activeVersion.dataAsOf);
+    } catch (err) {
+      if (isTimeoutError(err)) {
+        return Result.err({
+          code: 'DATA_UNAVAILABLE',
+          message: 'データベースの検索が上限時間を超過しました。時間をおいて再試行してください。',
+        });
+      }
+      writeCorporateRepositoryErrorLog('getActiveDataAsOf', err);
+      return Result.err({
+        code: 'INTERNAL_ERROR',
+        message: 'データベースで予期しないエラーが発生しました。時間をおいて再試行してください。',
+      });
+    }
+  }
+
+  /**
+   * 合併承継元の旧法人逆引き検索:
+   * `successor_corporate_number` には単独索引がないため、必ず `name IN (...priorityNames)` を併用して
+   * 既存 B-tree 索引 `idx_corporate_numbers_name` で高速に絞り込む。
+   */
+  async findMergedPredecessors(
+    formerName: string,
+    successorCorporateNumber: string,
+  ): Promise<Result<CorporationInfo[], CorporateError>> {
+    const sanitized = sanitizeCompanyNameInput(formerName);
+    if (!sanitized.ok) {
+      return Result.ok([]);
+    }
+
+    try {
+      const activeVersion = await this.getActiveVersion();
+      if (!activeVersion) {
+        return Result.err({
+          code: 'INTERNAL_ERROR',
+          message: 'Active corporate dataset not found in database',
+        });
+      }
+
+      const trimmed = sanitized.sanitized;
+      const isShort = codePointLength(trimmed) <= 2;
+      const variants = buildSearchNameVariants(trimmed, isShort);
+      const priorityNames = buildPriorityExactNames(trimmed, variants, isShort);
+      if (priorityNames.length === 0) {
+        return Result.ok([]);
+      }
+
+      const notDeletedCondition = or(
+        isNull(corporateNumbers.process),
+        ne(corporateNumbers.process, '99'),
+      );
+
+      const rows = await this.db
+        .select()
+        .from(corporateNumbers)
+        .where(
+          and(
+            eq(corporateNumbers.datasetVersionId, activeVersion.id),
+            ...(notDeletedCondition ? [notDeletedCondition] : []),
+            inArray(corporateNumbers.name, priorityNames),
+            eq(corporateNumbers.successorCorporateNumber, successorCorporateNumber),
+          ),
+        )
+        .orderBy(asc(corporateNumbers.corporateNumber))
+        .limit(10)
+        .offset(0);
+
+      const nameSet = new Set(priorityNames);
+      const valid = rows
+        .filter(
+          (r) =>
+            r.process !== '99' &&
+            r.successorCorporateNumber === successorCorporateNumber &&
+            nameSet.has(r.name),
+        )
+        .map((r) => mapDbRowToCorporationInfo(r));
+
+      return Result.ok(valid);
+    } catch (err) {
+      if (isTimeoutError(err)) {
+        return Result.err({
+          code: 'DATA_UNAVAILABLE',
+          message: 'データベースの検索が上限時間を超過しました。時間をおいて再試行してください。',
+        });
+      }
+      writeCorporateRepositoryErrorLog('findMergedPredecessors', err);
+      return Result.err({
+        code: 'INTERNAL_ERROR',
+        message: 'データベースで予期しないエラーが発生しました。時間をおいて再試行してください。',
+      });
+    }
+  }
+
+  /**
+   * 法人マスタ限定バッチ名寄せ（最大20社）:
+   *   - Stage 0: 法人番号指定分の B-tree 一括取得 (`corporate_number IN (...)`)
+   *   - Stage 1: 商号指定分の B-tree 一括完全一致解決 (`name IN (...)` / `furigana IN (...)`)
+   *   - Stage 2: 未解決分・閉鎖法人のみヒット分・Stage 1 LIMIT 枯渇時のみトライグラム/前方一致検索を実行
+   */
+  async enrichBatch(
+    requests: ReadonlyArray<BatchEnrichQueryInput>,
+  ): Promise<Result<BatchEnrichDbResult, CorporateError>> {
+    try {
+      const activeVersion = await this.getActiveVersion();
+      if (!activeVersion) {
+        return Result.err({
+          code: 'INTERNAL_ERROR',
+          message: 'Active corporate dataset not found in database',
+        });
+      }
+
+      const notDeletedCondition = or(
+        isNull(corporateNumbers.process),
+        ne(corporateNumbers.process, '99'),
+      );
+
+      const resultsByIndex = new Map<number, BatchEnrichResolvedItem>();
+
+      // 1. 事前入力エラー分の確定
+      for (const req of requests) {
+        if (req.invalid_reason) {
+          resultsByIndex.set(req.index, {
+            index: req.index,
+            status: 'invalid_input',
+            match_confidence: 'none',
+            corporation: null,
+            candidates: [],
+            notes: [req.invalid_reason],
+          });
+        }
+      }
+
+      // 2. 法人番号指定アイテムの一括取得
+      const numberRequests = requests.filter(
+        (r) => !r.invalid_reason && r.corporate_number !== null && r.corporate_number !== '',
+      );
+      if (numberRequests.length > 0) {
+        const uniqueNums = Array.from(new Set(numberRequests.map((r) => r.corporate_number!)));
+        const uniqueNumSet = new Set(uniqueNums);
+
+        const numRows = await this.db
+          .select()
+          .from(corporateNumbers)
+          .where(
+            and(
+              eq(corporateNumbers.datasetVersionId, activeVersion.id),
+              ...(notDeletedCondition ? [notDeletedCondition] : []),
+              inArray(corporateNumbers.corporateNumber, uniqueNums),
+            ),
+          )
+          .orderBy(asc(corporateNumbers.corporateNumber))
+          .limit(Math.max(uniqueNums.length * 2, 25))
+          .offset(0);
+
+        const rowByNum = new Map<string, CorporationInfo>();
+        for (const row of numRows) {
+          if (row.process === '99' || !uniqueNumSet.has(row.corporateNumber)) continue;
+          rowByNum.set(row.corporateNumber, mapDbRowToCorporationInfo(row));
+        }
+
+        for (const req of numberRequests) {
+          const found = rowByNum.get(req.corporate_number!);
+          if (!found) {
+            resultsByIndex.set(req.index, {
+              index: req.index,
+              status: 'not_found',
+              match_confidence: 'none',
+              corporation: null,
+              candidates: [],
+              notes: [
+                `指定された法人番号 (${req.corporate_number}) に該当する公表データがありません`,
+              ],
+            });
+            continue;
+          }
+          const notes: string[] = [];
+          if (req.name) {
+            const nameComp = compareCounterpartyName(req.name, found.name, {
+              officialEnName: found.en_name,
+              officialKana: found.name_kana,
+            });
+            if (nameComp.status === 'mismatch') {
+              notes.push(`入力社名「${req.name}」と公表商号「${found.name}」が異なります`);
+            } else if (nameComp.differences.length > 0) {
+              notes.push(...nameComp.differences);
+            }
+          }
+          if (found.status === 'closed') {
+            const succ = found.successor_corporate_number ?? found.successorCorporateNumber;
+            notes.push(
+              succ
+                ? `閉鎖法人（承継先法人番号: ${succ}）`
+                : `閉鎖法人${found.close_cause ? `（${found.close_cause}）` : ''}`,
+            );
+          }
+          resultsByIndex.set(req.index, {
+            index: req.index,
+            status: 'matched',
+            match_confidence: 'exact',
+            corporation: found,
+            candidates: [],
+            notes,
+          });
+        }
+      }
+
+      // 3. 商号指定アイテムの Stage 1 B-tree 一括解決計画
+      const namePlans: BatchNameSearchPlan[] = [];
+      const allPriorityNamesSet = new Set<string>();
+      const allPriorityFuriganaSet = new Set<string>();
+
+      for (const req of requests) {
+        if (resultsByIndex.has(req.index)) continue;
+        const rawName = req.name ?? '';
+        const sanitized = sanitizeCompanyNameInput(rawName);
+        if (!sanitized.ok) {
+          resultsByIndex.set(req.index, {
+            index: req.index,
+            status: 'invalid_input',
+            match_confidence: 'none',
+            corporation: null,
+            candidates: [],
+            notes: [
+              sanitized.reason === 'control_char'
+                ? '企業名に制御文字は指定できません'
+                : '企業名または法人番号を指定してください',
+            ],
+          });
+          continue;
+        }
+        const trimmedName = sanitized.sanitized;
+        const isShortQuery = codePointLength(trimmedName) <= 2;
+        const extractedPref = extractLeadingPrefecture(req.address_hint)?.code ?? null;
+        const effectivePref = req.prefecture ?? extractedPref;
+        const isExplicitPref = req.prefecture !== null;
+        const variants = buildSearchNameVariants(trimmedName, isShortQuery);
+        const priorityNames = buildPriorityExactNames(trimmedName, variants, isShortQuery).slice(
+          0,
+          20,
+        );
+        const enVariants = isShortQuery ? [] : buildEnglishSearchVariants(trimmedName);
+        const furiganaPlan = buildFuriganaSearchVariants(trimmedName, isShortQuery);
+
+        for (const pn of priorityNames) allPriorityNamesSet.add(pn);
+        for (const pf of furiganaPlan.priorityFurigana) allPriorityFuriganaSet.add(pf);
+
+        namePlans.push({
+          req,
+          trimmedName,
+          isShortQuery,
+          effectivePref,
+          isExplicitPref,
+          variants,
+          priorityNames,
+          priorityNameSet: new Set(priorityNames),
+          enVariants,
+          furiganaPlan,
+          priorityFuriganaSet: new Set(furiganaPlan.priorityFurigana),
+        });
+      }
+
+      if (namePlans.length > 0) {
+        const STAGE1_BATCH_LIMIT = 500;
+        const allPriorityNames = Array.from(allPriorityNamesSet);
+        const allPriorityFurigana = Array.from(allPriorityFuriganaSet);
+        const activeOrderExpr = sql<number>`CASE WHEN ${corporateNumbers.closeDate} IS NULL AND ${corporateNumbers.closeCause} IS NULL THEN 0 ELSE 1 END`;
+        const kindOrderExpr = sql<number>`CASE WHEN ${corporateNumbers.kind} = '301' THEN 1 WHEN ${corporateNumbers.kind} = '305' THEN 2 ELSE 3 END`;
+
+        let rawStage1Batch: Array<typeof corporateNumbers.$inferSelect> = [];
+        if (allPriorityNames.length > 0 || allPriorityFurigana.length > 0) {
+          const matchClauses: SQL[] = [];
+          if (allPriorityNames.length > 0) {
+            matchClauses.push(inArray(corporateNumbers.name, allPriorityNames));
+          }
+          if (allPriorityFurigana.length > 0) {
+            const fClause = and(
+              isNotNull(corporateNumbers.furigana),
+              inArray(corporateNumbers.furigana, allPriorityFurigana),
+            );
+            if (fClause) matchClauses.push(fClause);
+          }
+          const stage1MatchCondition =
+            matchClauses.length === 1 ? matchClauses[0] : or(...matchClauses);
+
+          rawStage1Batch = await this.db
+            .select()
+            .from(corporateNumbers)
+            .where(
+              and(
+                eq(corporateNumbers.datasetVersionId, activeVersion.id),
+                ...(notDeletedCondition ? [notDeletedCondition] : []),
+                ...(stage1MatchCondition ? [stage1MatchCondition] : []),
+              ),
+            )
+            .orderBy(
+              asc(activeOrderExpr),
+              asc(kindOrderExpr),
+              asc(corporateNumbers.corporateNumber),
+            )
+            .limit(STAGE1_BATCH_LIMIT)
+            .offset(0);
+        }
+
+        const stage1LimitExhausted = rawStage1Batch.length >= STAGE1_BATCH_LIMIT;
+
+        for (const plan of namePlans) {
+          let itemRows = rawStage1Batch.filter(
+            (r) =>
+              r.process !== '99' &&
+              (plan.priorityNameSet.has(r.name) ||
+                (r.furigana !== null &&
+                  r.furigana !== undefined &&
+                  plan.priorityFuriganaSet.has(r.furigana))) &&
+              (!plan.isExplicitPref ||
+                plan.effectivePref === null ||
+                r.prefectureCode === plan.effectivePref),
+          );
+
+          // Stage 1 が LIMIT 500 に達していた場合、同名多数法人によって別アイテムの行が押し出された可能性があるため個別 Stage 1 で補完
+          if (
+            stage1LimitExhausted &&
+            (plan.priorityNames.length > 0 || plan.furiganaPlan.priorityFurigana.length > 0)
+          ) {
+            const perItemClauses: SQL[] = [];
+            if (plan.priorityNames.length > 0) {
+              perItemClauses.push(inArray(corporateNumbers.name, plan.priorityNames));
+            }
+            if (plan.furiganaPlan.priorityFurigana.length > 0) {
+              const fc = and(
+                isNotNull(corporateNumbers.furigana),
+                inArray(corporateNumbers.furigana, plan.furiganaPlan.priorityFurigana),
+              );
+              if (fc) perItemClauses.push(fc);
+            }
+            const perItemMatch =
+              perItemClauses.length === 1 ? perItemClauses[0] : or(...perItemClauses);
+            const perItemConds = [
+              eq(corporateNumbers.datasetVersionId, activeVersion.id),
+              ...(notDeletedCondition ? [notDeletedCondition] : []),
+              ...(perItemMatch ? [perItemMatch] : []),
+              ...(plan.isExplicitPref && plan.effectivePref !== null
+                ? [eq(corporateNumbers.prefectureCode, plan.effectivePref)]
+                : []),
+            ];
+            const perItemStage1 = await this.db
+              .select()
+              .from(corporateNumbers)
+              .where(and(...perItemConds))
+              .orderBy(
+                asc(activeOrderExpr),
+                asc(kindOrderExpr),
+                asc(corporateNumbers.corporateNumber),
+              )
+              .limit(50)
+              .offset(0);
+
+            const filteredPerItem = perItemStage1.filter(
+              (r) =>
+                r.process !== '99' &&
+                (plan.priorityNameSet.has(r.name) ||
+                  (r.furigana !== null &&
+                    r.furigana !== undefined &&
+                    plan.priorityFuriganaSet.has(r.furigana))) &&
+                (!plan.isExplicitPref ||
+                  plan.effectivePref === null ||
+                  r.prefectureCode === plan.effectivePref),
+            );
+            itemRows = [...itemRows, ...filteredPerItem];
+          }
+
+          const hasActiveStage1Hit = itemRows.some((r) => !r.closeDate && !r.closeCause);
+
+          // 存続法人の完全一致・代表法人格ヒットが無い場合（0件または閉鎖法人のみヒット時、英語商号入力時等）は Stage 2 トライグラム検索を実行
+          if (!hasActiveStage1Hit) {
+            const variantConditions = plan.variants.map((v) => {
+              const escaped = escapeLikeWildcards(v);
+              return plan.isShortQuery
+                ? like(corporateNumbers.name, `${escaped}%`)
+                : ilike(corporateNumbers.name, `%${escaped}%`);
+            });
+            const firstVariant =
+              variantConditions[0] ??
+              ilike(corporateNumbers.name, `%${escapeLikeWildcards(plan.trimmedName)}%`);
+
+            const stage2OrClauses: SQL[] = [...variantConditions];
+            if (plan.enVariants.length > 0) {
+              const enClauses = plan.enVariants.map((ev) =>
+                ilike(corporateNumbers.enName, `%${escapeLikeWildcards(ev)}%`),
+              );
+              const enGroup = enClauses.length === 1 ? enClauses[0] : or(...enClauses);
+              const enCond = enGroup ? and(isNotNull(corporateNumbers.enName), enGroup) : undefined;
+              if (enCond) stage2OrClauses.push(enCond);
+            }
+            if (plan.furiganaPlan.stage2Furigana.length > 0) {
+              const fClauses = plan.furiganaPlan.stage2Furigana.map((fv) => {
+                const escaped = escapeLikeWildcards(fv);
+                return plan.isShortQuery || codePointLength(fv) < 3
+                  ? like(corporateNumbers.furigana, `${escaped}%`)
+                  : ilike(corporateNumbers.furigana, `%${escaped}%`);
+              });
+              const fGroup = fClauses.length === 1 ? fClauses[0] : or(...fClauses);
+              const fCond = fGroup ? and(isNotNull(corporateNumbers.furigana), fGroup) : undefined;
+              if (fCond) stage2OrClauses.push(fCond);
+            }
+
+            const nameCondition =
+              stage2OrClauses.length === 1
+                ? (stage2OrClauses[0] ?? firstVariant)
+                : (or(...stage2OrClauses) ?? firstVariant);
+
+            const existingCorpNums = Array.from(new Set(itemRows.map((r) => r.corporateNumber)));
+            const stage2Conds = [
+              eq(corporateNumbers.datasetVersionId, activeVersion.id),
+              ...(notDeletedCondition ? [notDeletedCondition] : []),
+              ...(existingCorpNums.length > 0
+                ? [notInArray(corporateNumbers.corporateNumber, existingCorpNums)]
+                : []),
+              nameCondition,
+              ...(plan.isExplicitPref && plan.effectivePref !== null
+                ? [eq(corporateNumbers.prefectureCode, plan.effectivePref)]
+                : []),
+            ];
+
+            const stage2OrderExpr =
+              plan.priorityNames.length > 0 || plan.furiganaPlan.priorityFurigana.length > 0
+                ? sql<string>`(${corporateNumbers.corporateNumber} || '')`
+                : corporateNumbers.corporateNumber;
+
+            try {
+              const fetchedStage2 = await this.db
+                .select()
+                .from(corporateNumbers)
+                .where(and(...stage2Conds))
+                .orderBy(asc(stage2OrderExpr))
+                .limit(20)
+                .offset(0);
+
+              const validStage2 = fetchedStage2.filter((r) => doesRowMatchBatchStage2Plan(r, plan));
+              itemRows = [...itemRows, ...validStage2];
+            } catch (stage2Err) {
+              // 閉鎖法人等が Stage 1 で既に取れている場合はタイムアウト時も Stage 1 結果を生かす
+              if (!(isTimeoutError(stage2Err) && itemRows.length > 0)) {
+                throw stage2Err;
+              }
+            }
+          }
+
+          const mappedCandidates = itemRows.map((r) => mapDbRowToCorporationInfo(r));
+          const resolved = resolveCorporateCandidates(
+            mappedCandidates,
+            plan.trimmedName,
+            plan.req.address_hint,
+          );
+          resultsByIndex.set(plan.req.index, {
+            index: plan.req.index,
+            status: resolved.status,
+            match_confidence: resolved.match_confidence,
+            corporation: resolved.corporation,
+            candidates: resolved.candidates,
+            notes: resolved.notes,
+          });
+        }
+      }
+
+      const orderedItems = requests.map(
+        (req) =>
+          resultsByIndex.get(req.index) ?? {
+            index: req.index,
+            status: 'not_found' as const,
+            match_confidence: 'none' as const,
+            corporation: null,
+            candidates: [],
+            notes: [],
+          },
+      );
+
+      return Result.ok({
+        items: orderedItems,
+        data_as_of: activeVersion.dataAsOf,
+        attribution: NTA_CORPORATE_HOST_ATTRIBUTION,
+      });
+    } catch (err) {
+      if (isTimeoutError(err)) {
+        return Result.err({
+          code: 'DATA_UNAVAILABLE',
+          message:
+            'データベースの検索が上限時間を超過しました。件数や検索条件を絞り込んで再試行してください。',
+        });
+      }
+      writeCorporateRepositoryErrorLog('enrichBatch', err);
+      return Result.err({
+        code: 'INTERNAL_ERROR',
+        message: 'データベースで予期しないエラーが発生しました。時間をおいて再試行してください。',
+      });
+    }
   }
 
   async lookupByNumber(

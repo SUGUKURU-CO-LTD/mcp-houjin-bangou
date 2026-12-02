@@ -917,3 +917,788 @@ export function extractToolErrorViewModel(
     is_invalid_input: code === 'INVALID_INPUT',
   };
 }
+
+// ============================================================================
+// Phase 2 (v1.3.0): Counterparty Verification & Corporate Batch Enrichment UI
+// ============================================================================
+
+export type CounterpartyOverallStatus =
+  'verified' | 'attention_required' | 'discrepancy_detected' | 'ambiguous' | 'not_found';
+
+export type CounterpartyCorporateResolution =
+  'resolved' | 'ambiguous' | 'not_found' | 'not_applicable';
+
+export type CounterpartyFieldMatchStatus =
+  | 'exact'
+  | 'normalized_match'
+  | 'partial_match'
+  | 'predecessor_match'
+  | 'mismatch'
+  | 'not_provided'
+  | 'not_applicable';
+
+export interface VerifyCounterpartyInputEcho {
+  name?: string | null;
+  address?: string | null;
+  corporate_number?: string | null;
+  registration_number?: string | null;
+  reference_date?: string | null;
+}
+
+export interface CounterpartyFieldComparison {
+  status?: CounterpartyFieldMatchStatus;
+  input_value?: string | null;
+  official_value?: string | null;
+  differences?: string[];
+}
+
+export interface CounterpartyInvoiceUiSummary {
+  lookup_source?:
+    'explicit' | 'derived_from_corporate_number' | 'unavailable_in_web_api' | 'not_performed';
+  queried_registration_number?: string | null;
+  status?: InvoiceRegistrationStatus | 'unavailable';
+  business_type?: InvoiceBusinessType;
+  country?: InvoiceCountryCategory | null;
+  registration_date?: string | null;
+  cancellation_date?: string | null;
+  expiration_date?: string | null;
+  periods?: InvoiceRegistrationPeriod[];
+  corporate_name?: string | null;
+  location?: string | null;
+  was_registered_on_reference_date?: boolean | null;
+}
+
+export interface VerifyCounterpartyUiOutput {
+  overall_status?: CounterpartyOverallStatus;
+  corporate_resolution?: CounterpartyCorporateResolution;
+  input?: VerifyCounterpartyInputEcho;
+  corporation?: CorporationRecord | null;
+  successor_corporation?: CorporationRecord | null;
+  predecessor_corporation?: CorporationRecord | null;
+  candidates?: SearchResultRecord[];
+  invoice?: CounterpartyInvoiceUiSummary;
+  name_match?: CounterpartyFieldComparison;
+  address_match?: CounterpartyFieldComparison;
+  findings?: string[];
+  reference_date_after_data_as_of?: boolean;
+  corporate_data_as_of?: string | null;
+  invoice_data_as_of?: string | null;
+  data_as_of?: string | null;
+  attribution?: string;
+  tax_disclaimer?: string;
+}
+
+export interface GenericPillViewModel {
+  label: string;
+  glyph: string;
+  className: 'active' | 'closed' | 'excluded' | 'neutral';
+}
+
+export interface FieldComparisonViewModel {
+  status: CounterpartyFieldMatchStatus;
+  badge: GenericPillViewModel;
+  input_value: string | null;
+  official_value: string | null;
+  differences: string[];
+}
+
+export interface CounterpartyCardViewModel {
+  heading: string;
+  overall_status: CounterpartyOverallStatus;
+  overall_badge: GenericPillViewModel;
+  corporate_resolution: CounterpartyCorporateResolution;
+  input: {
+    name: string | null;
+    address: string | null;
+    corporate_number: string | null;
+    registration_number: string | null;
+    reference_date: string | null;
+  };
+  corporation: CorporateCardViewModel | null;
+  successor_corporation: CorporateCardViewModel | null;
+  predecessor_corporation: CorporateCardViewModel | null;
+  candidates: SearchResultRowViewModel[];
+  invoice_lookup_source:
+    'explicit' | 'derived_from_corporate_number' | 'unavailable_in_web_api' | 'not_performed';
+  invoice_queried_number: string | null;
+  invoice_vm: InvoiceCardViewModel | null;
+  name_match: FieldComparisonViewModel;
+  address_match: FieldComparisonViewModel;
+  findings: string[];
+  individual_privacy_notice: string | null;
+  reference_date_after_data_as_of: boolean;
+  corporate_data_as_of: string | null;
+  invoice_data_as_of: string | null;
+  data_as_of: string | null;
+  attribution: string | null;
+  tax_disclaimer: string | null;
+  reverify_base_args: Record<string, unknown> | null;
+}
+
+export type BatchEnrichStatus = 'matched' | 'ambiguous' | 'not_found' | 'invalid_input';
+export type BatchMatchConfidence = 'exact' | 'normalized' | 'core_or_address' | 'none';
+
+export interface BatchEnrichItemUiInput {
+  name?: string | null;
+  corporate_number?: string | null;
+  prefecture?: string | null;
+  address_hint?: string | null;
+}
+
+export interface BatchEnrichItemUiRecord {
+  index?: number;
+  input?: BatchEnrichItemUiInput;
+  status?: BatchEnrichStatus;
+  match_confidence?: BatchMatchConfidence;
+  corporation?: CorporationRecord | null;
+  candidates?: SearchResultRecord[];
+  notes?: string[];
+}
+
+export interface BatchEnrichUiOutput {
+  items?: BatchEnrichItemUiRecord[];
+  summary_counts?: {
+    total?: number;
+    matched?: number;
+    ambiguous?: number;
+    not_found?: number;
+    invalid_input?: number;
+  };
+  data_as_of?: string | null;
+  attribution?: string;
+}
+
+export interface BatchResultRowViewModel {
+  index: number;
+  display_number: number;
+  input_label: string;
+  input_address_hint: string | null;
+  status: BatchEnrichStatus;
+  status_badge: GenericPillViewModel;
+  match_confidence: BatchMatchConfidence;
+  corporation: CorporateCardViewModel | null;
+  candidates: SearchResultRowViewModel[];
+  notes: string[];
+}
+
+export interface BatchResultsViewModel {
+  items: BatchResultRowViewModel[];
+  counts: {
+    total: number;
+    matched: number;
+    ambiguous: number;
+    not_found: number;
+    invalid_input: number;
+  };
+  summary_text: string;
+  address_warning: string | null;
+  data_as_of: string | null;
+  attribution: string | null;
+  retry_args: { items: Array<Record<string, unknown>> } | null;
+}
+
+export type BatchStatusFilter = 'all' | 'matched' | 'ambiguous' | 'unmatched';
+
+export function isVerifyCounterpartyOutput(raw: unknown): raw is VerifyCounterpartyUiOutput {
+  if (!raw || typeof raw !== 'object') return false;
+  const rec = raw as Record<string, unknown>;
+  return (
+    typeof rec['overall_status'] === 'string' && typeof rec['corporate_resolution'] === 'string'
+  );
+}
+
+export function isBatchEnrichOutput(raw: unknown): raw is BatchEnrichUiOutput {
+  if (!raw || typeof raw !== 'object') return false;
+  const rec = raw as Record<string, unknown>;
+  return (
+    Array.isArray(rec['items']) &&
+    rec['summary_counts'] !== null &&
+    typeof rec['summary_counts'] === 'object'
+  );
+}
+
+/**
+ * toolinput 引数オブジェクトから呼び出しツール名を決定論的に推定する。
+ * ホストが toolInfo.tool.name を省略した場合でも verify_counterparty や enrich_corporate_batch を
+ * 既存の単機能ツール（lookup_invoice_issuer / search_corporate_by_name）と誤認しない。
+ */
+export function inferUiToolNameFromArgs(
+  args: Record<string, unknown>,
+  defaultMode: 'corporate-card' | 'search-results' = 'corporate-card',
+): string {
+  if (Array.isArray(args['items'])) {
+    return 'enrich_corporate_batch';
+  }
+  const hasAddress = typeof args['address'] === 'string';
+  const hasName = typeof args['name'] === 'string';
+  const hasCorpNum = typeof args['corporate_number'] === 'string';
+  const hasRegNum = typeof args['registration_number'] === 'string';
+  const hasRefDate = typeof args['reference_date'] === 'string';
+
+  if (
+    hasAddress ||
+    (hasName && (hasCorpNum || hasRegNum || hasRefDate)) ||
+    (hasCorpNum && (hasRegNum || hasRefDate))
+  ) {
+    return 'verify_counterparty';
+  }
+  if (hasRegNum) return 'lookup_invoice_issuer';
+  if (hasCorpNum) return 'lookup_corporate_by_number';
+  if (hasName) return 'search_corporate_by_name';
+  return defaultMode === 'search-results'
+    ? 'search_corporate_by_name'
+    : 'lookup_corporate_by_number';
+}
+
+export function buildVerifyCounterpartyArgs(
+  input: VerifyCounterpartyInputEcho | null | undefined,
+  overrideReferenceDate?: string | null,
+): Record<string, unknown> | null {
+  if (!input || typeof input !== 'object') return null;
+  const args: Record<string, unknown> = {};
+  const name = nonEmptyOrNull(input.name);
+  const address = nonEmptyOrNull(input.address);
+  const corpNum = nonEmptyOrNull(input.corporate_number);
+  const regNum = nonEmptyOrNull(input.registration_number);
+  const refDate =
+    overrideReferenceDate !== undefined
+      ? nonEmptyOrNull(overrideReferenceDate)
+      : nonEmptyOrNull(input.reference_date);
+
+  if (name !== null) args['name'] = name;
+  if (address !== null) args['address'] = address;
+  if (corpNum !== null) args['corporate_number'] = corpNum;
+  if (regNum !== null) args['registration_number'] = regNum;
+  if (refDate !== null) args['reference_date'] = refDate;
+
+  if (
+    args['name'] === undefined &&
+    args['corporate_number'] === undefined &&
+    args['registration_number'] === undefined
+  ) {
+    return null;
+  }
+  return args;
+}
+
+export function buildBatchEnrichArgsFromOutput(
+  output: BatchEnrichUiOutput | null | undefined,
+): { items: Array<Record<string, unknown>> } | null {
+  if (!output || !Array.isArray(output.items) || output.items.length === 0) {
+    return null;
+  }
+  const rebuilt: Array<Record<string, unknown>> = [];
+  for (const item of output.items) {
+    const inp = item?.input;
+    if (!inp || typeof inp !== 'object') continue;
+    const entry: Record<string, unknown> = {};
+    const name = nonEmptyOrNull(inp.name);
+    const corpNum = nonEmptyOrNull(inp.corporate_number);
+    const pref = nonEmptyOrNull(inp.prefecture);
+    const addr = nonEmptyOrNull(inp.address_hint);
+    if (name !== null) entry['name'] = name;
+    if (corpNum !== null) entry['corporate_number'] = corpNum;
+    if (pref !== null) entry['prefecture'] = pref;
+    if (addr !== null) entry['address_hint'] = addr;
+    if (Object.keys(entry).length > 0) {
+      rebuilt.push(entry);
+    }
+  }
+  return rebuilt.length > 0 ? { items: rebuilt } : null;
+}
+
+function overallStatusBadge(status: CounterpartyOverallStatus): GenericPillViewModel {
+  switch (status) {
+    case 'verified':
+      return {
+        label: '照合一致（公表事実確認済）',
+        glyph: '●',
+        className: 'active',
+      };
+    case 'attention_required':
+      return {
+        label: '要確認（表記差・留意事項あり）',
+        glyph: '▲',
+        className: 'excluded',
+      };
+    case 'discrepancy_detected':
+      return {
+        label: '相違あり（要確認）',
+        glyph: '■',
+        className: 'closed',
+      };
+    case 'ambiguous':
+      return {
+        label: '候補複数（特定不可）',
+        glyph: '▲',
+        className: 'excluded',
+      };
+    case 'not_found':
+      return {
+        label: '該当データなし',
+        glyph: '○',
+        className: 'neutral',
+      };
+  }
+}
+
+function fieldMatchBadge(status: CounterpartyFieldMatchStatus): GenericPillViewModel {
+  switch (status) {
+    case 'exact':
+      return { label: '完全一致', glyph: '●', className: 'active' };
+    case 'normalized_match':
+      return { label: '正規化一致', glyph: '●', className: 'active' };
+    case 'partial_match':
+      return { label: '一部相違（要確認）', glyph: '▲', className: 'excluded' };
+    case 'predecessor_match':
+      return { label: '合併前商号と一致', glyph: '▲', className: 'excluded' };
+    case 'mismatch':
+      return { label: '不一致', glyph: '■', className: 'closed' };
+    case 'not_provided':
+      return { label: '未入力', glyph: '○', className: 'neutral' };
+    case 'not_applicable':
+      return { label: '比較対象外', glyph: '○', className: 'neutral' };
+  }
+}
+
+function normalizeOverallStatus(val: unknown): CounterpartyOverallStatus {
+  if (
+    val === 'verified' ||
+    val === 'attention_required' ||
+    val === 'discrepancy_detected' ||
+    val === 'ambiguous' ||
+    val === 'not_found'
+  ) {
+    return val;
+  }
+  return 'not_found';
+}
+
+function normalizeCorporateResolution(val: unknown): CounterpartyCorporateResolution {
+  if (
+    val === 'resolved' ||
+    val === 'ambiguous' ||
+    val === 'not_found' ||
+    val === 'not_applicable'
+  ) {
+    return val;
+  }
+  return 'not_found';
+}
+
+function normalizeFieldMatchStatus(val: unknown): CounterpartyFieldMatchStatus {
+  if (
+    val === 'exact' ||
+    val === 'normalized_match' ||
+    val === 'partial_match' ||
+    val === 'predecessor_match' ||
+    val === 'mismatch' ||
+    val === 'not_provided' ||
+    val === 'not_applicable'
+  ) {
+    return val;
+  }
+  return 'not_provided';
+}
+
+function buildFieldComparisonVm(
+  raw: CounterpartyFieldComparison | undefined,
+  maskInput: boolean,
+): FieldComparisonViewModel {
+  const status = maskInput ? 'not_applicable' : normalizeFieldMatchStatus(raw?.status);
+  const diffs = Array.isArray(raw?.differences)
+    ? raw.differences.filter((d): d is string => typeof d === 'string' && d.trim() !== '')
+    : [];
+  return {
+    status,
+    badge: fieldMatchBadge(status),
+    input_value: maskInput ? null : nonEmptyOrNull(raw?.input_value),
+    official_value: maskInput ? null : nonEmptyOrNull(raw?.official_value),
+    differences: maskInput ? [] : diffs,
+  };
+}
+
+export function buildCounterpartyCardViewModel(
+  raw: VerifyCounterpartyUiOutput | null | undefined,
+): CounterpartyCardViewModel | null {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const overallStatus = normalizeOverallStatus(raw.overall_status);
+  const corpResolution = normalizeCorporateResolution(raw.corporate_resolution);
+  const isIndividual = raw.invoice?.business_type === 'individual';
+
+  const safeInput = {
+    name: isIndividual ? null : nonEmptyOrNull(raw.input?.name),
+    address: isIndividual ? null : nonEmptyOrNull(raw.input?.address),
+    corporate_number: nonEmptyOrNull(raw.input?.corporate_number),
+    registration_number: nonEmptyOrNull(raw.input?.registration_number),
+    reference_date: nonEmptyOrNull(raw.input?.reference_date),
+  };
+
+  const corpDataAsOf = nonEmptyOrNull(raw.corporate_data_as_of);
+  const invDataAsOf = nonEmptyOrNull(raw.invoice_data_as_of);
+  const primaryDataAsOf = nonEmptyOrNull(raw.data_as_of) ?? corpDataAsOf ?? invDataAsOf;
+  const attribution = extractAttributionText(raw.attribution);
+  const taxDisclaimer = nonEmptyOrNull(raw.tax_disclaimer);
+
+  const corpVm =
+    !isIndividual && raw.corporation
+      ? buildCorporateCardViewModel({
+          corporation: raw.corporation,
+          data_as_of: corpDataAsOf ?? primaryDataAsOf ?? undefined,
+          attribution: attribution ?? undefined,
+        })
+      : null;
+
+  const successorVm =
+    !isIndividual && raw.successor_corporation
+      ? buildCorporateCardViewModel({
+          corporation: raw.successor_corporation,
+          data_as_of: corpDataAsOf ?? primaryDataAsOf ?? undefined,
+        })
+      : null;
+
+  const predecessorVm =
+    !isIndividual && raw.predecessor_corporation
+      ? buildCorporateCardViewModel({
+          corporation: raw.predecessor_corporation,
+          data_as_of: corpDataAsOf ?? primaryDataAsOf ?? undefined,
+        })
+      : null;
+
+  const candidatesVm = buildSearchResultsViewModel({
+    results: Array.isArray(raw.candidates) ? raw.candidates : [],
+  }).results;
+
+  const invSource =
+    raw.invoice?.lookup_source === 'explicit' ||
+    raw.invoice?.lookup_source === 'derived_from_corporate_number' ||
+    raw.invoice?.lookup_source === 'unavailable_in_web_api'
+      ? raw.invoice.lookup_source
+      : 'not_performed';
+
+  const queriedRegNum = nonEmptyOrNull(raw.invoice?.queried_registration_number);
+  const invVm =
+    invSource === 'explicit' || invSource === 'derived_from_corporate_number'
+      ? buildInvoiceCardViewModel({
+          registration_number: queriedRegNum ?? undefined,
+          status:
+            raw.invoice?.status && raw.invoice.status !== 'unavailable'
+              ? raw.invoice.status
+              : 'not_found',
+          business_type: raw.invoice?.business_type,
+          country: raw.invoice?.country,
+          registration_date: raw.invoice?.registration_date,
+          cancellation_date: raw.invoice?.cancellation_date,
+          expiration_date: raw.invoice?.expiration_date,
+          periods: raw.invoice?.periods,
+          corporate_name: raw.invoice?.corporate_name,
+          location: raw.invoice?.location,
+          was_registered_on_reference_date: raw.invoice?.was_registered_on_reference_date,
+          data_as_of: invDataAsOf ?? primaryDataAsOf ?? undefined,
+          attribution: attribution ?? undefined,
+          tax_disclaimer: taxDisclaimer ?? undefined,
+        })
+      : null;
+
+  const heading =
+    corpVm?.name ??
+    invVm?.corporate_name ??
+    (isIndividual ? '取引先突合結果（個人事業者）' : null) ??
+    safeInput.name ??
+    safeInput.registration_number ??
+    safeInput.corporate_number ??
+    '取引先突合結果';
+
+  const findings = Array.isArray(raw.findings)
+    ? raw.findings.filter((f): f is string => typeof f === 'string' && f.trim() !== '')
+    : [];
+
+  return {
+    heading,
+    overall_status: overallStatus,
+    overall_badge: overallStatusBadge(overallStatus),
+    corporate_resolution: corpResolution,
+    input: safeInput,
+    corporation: corpVm,
+    successor_corporation: successorVm,
+    predecessor_corporation: predecessorVm,
+    candidates: candidatesVm,
+    invoice_lookup_source: invSource,
+    invoice_queried_number: queriedRegNum,
+    invoice_vm: invVm,
+    name_match: buildFieldComparisonVm(raw.name_match, isIndividual),
+    address_match: buildFieldComparisonVm(raw.address_match, isIndividual),
+    findings,
+    individual_privacy_notice: isIndividual ? INDIVIDUAL_PRIVACY_NOTICE : null,
+    reference_date_after_data_as_of: raw.reference_date_after_data_as_of === true,
+    corporate_data_as_of: corpDataAsOf,
+    invoice_data_as_of: invDataAsOf,
+    data_as_of: primaryDataAsOf,
+    attribution,
+    tax_disclaimer: taxDisclaimer,
+    reverify_base_args: buildVerifyCounterpartyArgs(safeInput),
+  };
+}
+
+function cleanTsvCell(value: string | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  return value.replace(/[\r\n\t]+/g, ' ').trim();
+}
+
+/**
+ * 稟議・購買審査・経理証跡への貼付用テキスト（タブ区切り TSV 形式）を生成する。
+ * 個人事業者の場合は氏名・住所を一切含めない。
+ */
+export function buildVerificationAuditCopyText(vm: CounterpartyCardViewModel): string {
+  const lines: string[] = [`総合判定\t${cleanTsvCell(vm.overall_badge.label)}`];
+
+  if (vm.corporation) {
+    lines.push(
+      `法人番号\t${cleanTsvCell(vm.corporation.corporate_number)}`,
+      `公表正式商号\t${cleanTsvCell(vm.corporation.name)}`,
+      `本店所在地\t${cleanTsvCell(vm.corporation.location)}`,
+      `郵便番号\t${cleanTsvCell(vm.corporation.post_code_display)}`,
+      `法人状態\t${cleanTsvCell(vm.corporation.status_badge.label)}`,
+    );
+    if (vm.corporation.close_date) {
+      lines.push(`閉鎖年月日\t${cleanTsvCell(vm.corporation.close_date)}`);
+    }
+    if (vm.successor_corporation) {
+      lines.push(
+        `承継先法人\t${cleanTsvCell(vm.successor_corporation.name)} (${cleanTsvCell(vm.successor_corporation.corporate_number)})`,
+      );
+    } else if (vm.corporation.successor_corporate_number) {
+      lines.push(`承継先法人番号\t${cleanTsvCell(vm.corporation.successor_corporate_number)}`);
+    }
+    if (vm.predecessor_corporation) {
+      lines.push(
+        `合併承継元（旧法人）\t${cleanTsvCell(vm.predecessor_corporation.name)} (${cleanTsvCell(vm.predecessor_corporation.corporate_number)})`,
+      );
+    }
+  }
+
+  if (vm.name_match.status !== 'not_applicable' && vm.name_match.status !== 'not_provided') {
+    const diffSuffix =
+      vm.name_match.differences.length > 0 ? ` (${vm.name_match.differences.join(' / ')})` : '';
+    lines.push(
+      `商号照合\t${cleanTsvCell(vm.name_match.badge.label)}${cleanTsvCell(diffSuffix)} [入力: ${cleanTsvCell(vm.name_match.input_value)} → 公表: ${cleanTsvCell(vm.name_match.official_value)}]`,
+    );
+  }
+
+  if (vm.address_match.status !== 'not_applicable' && vm.address_match.status !== 'not_provided') {
+    const diffSuffix =
+      vm.address_match.differences.length > 0
+        ? ` (${vm.address_match.differences.join(' / ')})`
+        : '';
+    lines.push(
+      `所在地照合\t${cleanTsvCell(vm.address_match.badge.label)}${cleanTsvCell(diffSuffix)} [入力: ${cleanTsvCell(vm.address_match.input_value)} → 公表: ${cleanTsvCell(vm.address_match.official_value)}]`,
+    );
+  }
+
+  if (vm.invoice_vm) {
+    lines.push(
+      `インボイス登録番号\t${cleanTsvCell(vm.invoice_vm.registration_number)}`,
+      `インボイス状態\t${cleanTsvCell(vm.invoice_vm.status_badge.label)} (${cleanTsvCell(vm.invoice_vm.business_type_label)}${vm.invoice_vm.country_label ? ` / ${cleanTsvCell(vm.invoice_vm.country_label)}` : ''})`,
+    );
+    if (vm.input.reference_date && vm.invoice_vm.reference_date_verdict) {
+      lines.push(
+        `基準日判定 (${cleanTsvCell(vm.input.reference_date)})\t${cleanTsvCell(vm.invoice_vm.reference_date_verdict.label)}`,
+      );
+    }
+  } else if (vm.invoice_lookup_source === 'unavailable_in_web_api' && vm.invoice_queried_number) {
+    lines.push(
+      `インボイス登録番号\t${cleanTsvCell(vm.invoice_queried_number)} (web-apiモードのため未照会)`,
+    );
+  }
+
+  if (vm.findings.length > 0) {
+    lines.push(`確認事項\t${cleanTsvCell(vm.findings.join(' / '))}`);
+  }
+
+  const asOfParts: string[] = [];
+  if (vm.corporate_data_as_of) asOfParts.push(`法人:${vm.corporate_data_as_of}`);
+  if (vm.invoice_data_as_of) asOfParts.push(`インボイス:${vm.invoice_data_as_of}`);
+  lines.push(
+    `データ時点\t${cleanTsvCell(asOfParts.length > 0 ? asOfParts.join(' ') : (vm.data_as_of ?? '不明'))}`,
+  );
+
+  if (vm.attribution) {
+    lines.push(`出典\t${cleanTsvCell(vm.attribution)}`);
+  }
+  if (vm.tax_disclaimer) {
+    lines.push(`免責事項\t${cleanTsvCell(vm.tax_disclaimer)}`);
+  }
+
+  return lines.join('\n');
+}
+
+function batchStatusBadge(status: BatchEnrichStatus): GenericPillViewModel {
+  switch (status) {
+    case 'matched':
+      return { label: '特定完了', glyph: '●', className: 'active' };
+    case 'ambiguous':
+      return { label: '候補複数', glyph: '▲', className: 'excluded' };
+    case 'not_found':
+      return { label: '該当なし', glyph: '○', className: 'neutral' };
+    case 'invalid_input':
+      return { label: '入力不備', glyph: '■', className: 'closed' };
+  }
+}
+
+function normalizeBatchStatus(val: unknown): BatchEnrichStatus {
+  if (val === 'matched' || val === 'ambiguous' || val === 'not_found' || val === 'invalid_input') {
+    return val;
+  }
+  return 'not_found';
+}
+
+function normalizeBatchConfidence(val: unknown): BatchMatchConfidence {
+  if (val === 'exact' || val === 'normalized' || val === 'core_or_address' || val === 'none') {
+    return val;
+  }
+  return 'none';
+}
+
+export function buildBatchResultsViewModel(
+  raw: BatchEnrichUiOutput | null | undefined,
+): BatchResultsViewModel | null {
+  if (!raw || !Array.isArray(raw.items)) return null;
+
+  const dataAsOf = nonEmptyOrNull(raw.data_as_of);
+  const attribution = extractAttributionText(raw.attribution);
+
+  const rows: BatchResultRowViewModel[] = raw.items.map((item, idx) => {
+    const status = normalizeBatchStatus(item.status);
+    const indexNum = typeof item.index === 'number' ? item.index : idx;
+    const inputName = nonEmptyOrNull(item.input?.name);
+    const inputCorpNum = nonEmptyOrNull(item.input?.corporate_number);
+    const inputPref = nonEmptyOrNull(item.input?.prefecture);
+    const inputAddr = nonEmptyOrNull(item.input?.address_hint);
+    const inputLabel = inputName ?? inputCorpNum ?? `#${indexNum + 1}`;
+    const hintDisplay = inputAddr ?? (inputPref ? `都道府県コード: ${inputPref}` : null);
+
+    const corpVm = item.corporation
+      ? buildCorporateCardViewModel({
+          corporation: item.corporation,
+          data_as_of: dataAsOf ?? undefined,
+          attribution: attribution ?? undefined,
+        })
+      : null;
+
+    const candidatesVm = buildSearchResultsViewModel({
+      results: Array.isArray(item.candidates) ? item.candidates : [],
+    }).results;
+
+    const notes = Array.isArray(item.notes)
+      ? item.notes.filter((n): n is string => typeof n === 'string' && n.trim() !== '')
+      : [];
+
+    return {
+      index: indexNum,
+      display_number: indexNum + 1,
+      input_label: inputLabel,
+      input_address_hint: hintDisplay,
+      status,
+      status_badge: batchStatusBadge(status),
+      match_confidence: normalizeBatchConfidence(item.match_confidence),
+      corporation: corpVm,
+      candidates: candidatesVm,
+      notes,
+    };
+  });
+
+  const matched = rows.filter((r) => r.status === 'matched').length;
+  const ambiguous = rows.filter((r) => r.status === 'ambiguous').length;
+  const notFound = rows.filter((r) => r.status === 'not_found').length;
+  const invalidInput = rows.filter((r) => r.status === 'invalid_input').length;
+  const total = rows.length;
+
+  const summaryParts = [
+    `全 ${total} 社`,
+    `特定完了 ${matched}`,
+    `候補複数 ${ambiguous}`,
+    `該当なし ${notFound}`,
+  ];
+  if (invalidInput > 0) {
+    summaryParts.push(`入力不備 ${invalidInput}`);
+  }
+
+  const hasOutdated = rows.some((r) => r.corporation?.address_may_be_outdated === true);
+
+  return {
+    items: rows,
+    counts: {
+      total,
+      matched,
+      ambiguous,
+      not_found: notFound,
+      invalid_input: invalidInput,
+    },
+    summary_text: summaryParts.join(' ／ '),
+    address_warning: hasOutdated ? ADDRESS_OUTDATED_WARNING : null,
+    data_as_of: dataAsOf,
+    attribution,
+    retry_args: buildBatchEnrichArgsFromOutput(raw),
+  };
+}
+
+/**
+ * 法人マスタ一括名寄せ結果を Excel / スプレッドシート / CRM 貼付用の TSV 文字列に変換する。
+ */
+export function buildBatchEnrichTsv(
+  vm: BatchResultsViewModel,
+  filter: BatchStatusFilter = 'all',
+): string {
+  const header = [
+    'No.',
+    '入力社名・番号',
+    '判定',
+    '法人番号',
+    '公表正式商号',
+    'フリガナ',
+    '英語商号',
+    '法人種別',
+    '郵便番号',
+    '本店所在地',
+    '法人状態',
+    '指定年月日',
+    '承継先法人番号',
+    '備考',
+    'データ時点',
+  ].join('\t');
+
+  const filtered = vm.items.filter((row) => {
+    if (filter === 'matched') return row.status === 'matched';
+    if (filter === 'ambiguous') return row.status === 'ambiguous';
+    if (filter === 'unmatched') {
+      return row.status === 'not_found' || row.status === 'invalid_input';
+    }
+    return true;
+  });
+
+  const lines = [header];
+  for (const row of filtered) {
+    const c = row.corporation;
+    lines.push(
+      [
+        String(row.display_number),
+        cleanTsvCell(row.input_label),
+        cleanTsvCell(row.status_badge.label),
+        cleanTsvCell(c?.corporate_number ?? ''),
+        cleanTsvCell(c?.name ?? ''),
+        cleanTsvCell(c?.name_kana ?? ''),
+        cleanTsvCell(c?.en_name ?? ''),
+        cleanTsvCell(c?.legal_type ?? ''),
+        cleanTsvCell(c ? c.post_code_display : ''),
+        cleanTsvCell(c?.location ?? ''),
+        cleanTsvCell(c?.status_badge.label ?? ''),
+        cleanTsvCell(c?.assignment_date ?? ''),
+        cleanTsvCell(c?.successor_corporate_number ?? ''),
+        cleanTsvCell(row.notes.join(' / ')),
+        cleanTsvCell(vm.data_as_of ?? ''),
+      ].join('\t'),
+    );
+  }
+  return lines.join('\n');
+}

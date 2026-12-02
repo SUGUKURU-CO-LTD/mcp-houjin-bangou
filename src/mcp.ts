@@ -53,6 +53,8 @@ export function createServer(deps: ServerDeps): McpServer {
         'lookup_invoice_issuer は、利用者が示した登録番号を1件ずつ確かめるためのものです。番号の範囲を順に照会したり、登録事業者の一覧を作ったりする用途（法人に限った一覧を含む）には使わないでください。',
         'lookup_invoice_issuer の not_found は、公表データに該当がないことを示すもので、登録されていないことを確定するものではありません。',
         '仕入税額控除を受けられるかを尋ねられたときは、登録の事実だけを示し、控除の可否はほかの要件にもよるため、税理士や税務署に確認するよう案内してください。',
+        '単一の請求書・契約書に記載された取引先（社名・住所・法人番号・T番号・取引基準日）をまとめて確認する場合は verify_counterparty（1件ずつの突合専用）を使ってください。',
+        '複数企業の法人マスタ名寄せ・補完（最大20社）には enrich_corporate_batch を使ってください（同ツールは法人番号公表データ専用であり、インボイス番号の一括照会は行いません）。',
         '',
         'This server provides tools to look up and verify Japanese corporate numbers and registered invoice issuers published by the National Tax Agency of Japan.',
         'You can retrieve published basic corporate information by corporate number, search corporations by name, validate check digits, and confirm registration status of invoice issuer numbers.',
@@ -63,6 +65,8 @@ export function createServer(deps: ServerDeps): McpServer {
         'Use lookup_invoice_issuer only to check registration numbers that the user explicitly provides, one at a time. Do not iterate over number ranges or compile lists of registered issuers, including lists limited to corporations.',
         "A 'not_found' result from lookup_invoice_issuer means no matching record in the public dataset; it does not establish that the entity is unregistered.",
         'When asked whether an input tax credit can be claimed, state only the registration facts and explain that eligibility depends on other requirements; suggest consulting a tax accountant or the tax office.',
+        'Use verify_counterparty for single-record counterparty verification across company name, address, corporate number, JCT T-number, and reference_date.',
+        'Use enrich_corporate_batch to deduplicate and enrich up to 20 corporations from Corporate Number public data only (bulk JCT T-number lookups are not supported).',
       ].join('\n'),
     },
   );
