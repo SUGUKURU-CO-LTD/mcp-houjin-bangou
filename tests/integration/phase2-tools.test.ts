@@ -1120,20 +1120,21 @@ describe.skipIf(!HAS_REAL_DB)(
         invalid_input: 0,
       });
 
-      // 4. Verify PostgreSQL planner uses `idx_corporate_numbers_name` and `idx_corporate_numbers_furigana` on Stage 1 queries
+      // 4. Verify PostgreSQL planner can use `idx_corporate_numbers_name` and partial index `idx_corporate_numbers_furigana`
+      //    (Use `(dataset_version_id + 0) = $1` so tiny-table cost ties do not pick `idx_corporate_numbers_version` instead)
       const pgClient = await pool.connect();
       try {
         await pgClient.query('BEGIN');
         await pgClient.query('SET LOCAL enable_seqscan = off');
         const explainName = await pgClient.query<{ 'QUERY PLAN': unknown }>(
-          `EXPLAIN (FORMAT JSON) SELECT * FROM corporate_numbers WHERE dataset_version_id = $1 AND (process IS NULL OR process <> '99') AND name = ANY($2::text[]) LIMIT 500`,
+          `EXPLAIN (FORMAT JSON) SELECT * FROM corporate_numbers WHERE (dataset_version_id + 0) = $1 AND (process IS NULL OR process <> '99') AND name = ANY($2::text[]) LIMIT 500`,
           [1, ['スグクル株式会社', '京都テスト株式会社']],
         );
         const explainNameText = JSON.stringify(explainName.rows);
         expect(explainNameText).toContain('idx_corporate_numbers_name');
 
         const explainFuri = await pgClient.query<{ 'QUERY PLAN': unknown }>(
-          `EXPLAIN (FORMAT JSON) SELECT * FROM corporate_numbers WHERE dataset_version_id = $1 AND (process IS NULL OR process <> '99') AND furigana IS NOT NULL AND furigana = ANY($2::text[]) LIMIT 500`,
+          `EXPLAIN (FORMAT JSON) SELECT * FROM corporate_numbers WHERE (dataset_version_id + 0) = $1 AND (process IS NULL OR process <> '99') AND furigana IS NOT NULL AND furigana = ANY($2::text[]) LIMIT 500`,
           [1, ['スグクル', 'キョウトテスト']],
         );
         const explainFuriText = JSON.stringify(explainFuri.rows);
