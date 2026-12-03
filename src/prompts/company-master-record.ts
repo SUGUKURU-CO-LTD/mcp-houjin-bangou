@@ -63,6 +63,7 @@ export function registerCompanyMasterRecordPrompt(
 会社名: ${parsed.company_name}${locationPart}
 
 【実行手順】
+0. 会社名と所在地の手がかりから法人情報・インボイス登録状況まで1回で一括確認する場合は verify_counterparty ツールを利用できます（個別ツールで段階的に確認する場合は以下の手順 1〜4 を実行してください）。
 1. normalize_company_name ツールに対象会社名を渡し、正規化商号（normalized_name）および検索最適化名（search_query_optimized）を取得（全銀協半角カナ略語「ｶ)」等にも対応）
 2. search_corporate_by_name ツールに search_query_optimized（または英語商号・カナ入力時は元の名称）を渡して検索（所在地の手がかりに都道府県が含まれる場合は、JIS X 0401 の2桁都道府県コード 01〜47 に変換して prefecture に指定）
 3. 検索結果から該当する法人の法人番号を特定し、lookup_corporate_by_number ツールで最新の公表情報（en_name・en_address・assignment_date・change_date・process_label・address_may_be_outdated・閉鎖時の successor_corporate_number を含む）を照会

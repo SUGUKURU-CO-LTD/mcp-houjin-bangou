@@ -11,6 +11,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { sql, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import {
   DbCorporateDataProvider,
   escapeLikeWildcards,
@@ -1079,6 +1081,398 @@ describe('DbCorporateDataProvider (合成テストデータ使用)', () => {
       expect(shortZenginLiterals).not.toContain('%アイ%');
       expect(shortZenginLiterals).toContain('アイ%');
       expect(shortZenginLiterals).toContain('%カブシキガイシャアイ%');
+    });
+  });
+
+  describe('Phase 2 Repository Methods (getActiveDataAsOf / findMergedPredecessors / enrichBatch)', () => {
+    const dialect = new PgDialect();
+
+    const sampleRows = [
+      {
+        corporateNumber: '9340001026142',
+        datasetVersionId: 1,
+        process: '11',
+        name: 'スグクル株式会社',
+        kind: '301',
+        prefectureCode: '46',
+        cityCode: '218',
+        prefectureName: '鹿児島県',
+        cityName: '霧島市',
+        streetNumber: '国分中央一丁目２−３２',
+        addressOutside: null,
+        postCode: '8994332',
+        assignmentDate: '2023-12-01',
+        updateDate: '2026-07-15',
+        changeDate: '2026-07-15',
+        closeDate: null,
+        closeCause: null,
+        successorCorporateNumber: null,
+        enName: 'Sugukuru Co., Ltd.',
+        enPrefectureName: 'Kagoshima',
+        enCityName: '1-2-32 Kokubuchuo, Kirishima-shi',
+        enAddressOutside: null,
+        furigana: 'スグクル',
+        hihyoji: '0',
+      },
+      {
+        corporateNumber: '6000000000003',
+        datasetVersionId: 1,
+        process: '21',
+        name: '旧スグクルテック株式会社',
+        kind: '301',
+        prefectureCode: '46',
+        cityCode: '218',
+        prefectureName: '鹿児島県',
+        cityName: '霧島市',
+        streetNumber: '国分中央二丁目',
+        addressOutside: null,
+        postCode: '8994332',
+        assignmentDate: '2018-04-01',
+        updateDate: '2026-04-01',
+        changeDate: '2026-04-01',
+        closeDate: '2026-03-31',
+        closeCause: '01',
+        successorCorporateNumber: '9340001026142',
+        enName: null,
+        enPrefectureName: null,
+        enCityName: null,
+        enAddressOutside: null,
+        furigana: 'キュウスグクルテック',
+        hihyoji: '0',
+      },
+      {
+        corporateNumber: '8000000000011',
+        datasetVersionId: 1,
+        process: '01',
+        name: '同名商事株式会社',
+        kind: '301',
+        prefectureCode: '13',
+        cityCode: '101',
+        prefectureName: '東京都',
+        cityName: '千代田区',
+        streetNumber: '丸の内一丁目１−１',
+        addressOutside: null,
+        postCode: '1000005',
+        assignmentDate: '2015-10-05',
+        updateDate: '2026-01-10',
+        changeDate: '2026-01-10',
+        closeDate: null,
+        closeCause: null,
+        successorCorporateNumber: null,
+        enName: null,
+        enPrefectureName: null,
+        enCityName: null,
+        enAddressOutside: null,
+        furigana: 'ドウメイショウジ',
+        hihyoji: '0',
+      },
+      {
+        corporateNumber: '8000000000029',
+        datasetVersionId: 1,
+        process: '01',
+        name: '同名商事株式会社',
+        kind: '301',
+        prefectureCode: '27',
+        cityCode: '128',
+        prefectureName: '大阪府',
+        cityName: '大阪市北区',
+        streetNumber: '梅田一丁目２−２',
+        addressOutside: null,
+        postCode: '5300001',
+        assignmentDate: '2015-10-05',
+        updateDate: '2026-01-10',
+        changeDate: '2026-01-10',
+        closeDate: null,
+        closeCause: null,
+        successorCorporateNumber: null,
+        enName: null,
+        enPrefectureName: null,
+        enCityName: null,
+        enAddressOutside: null,
+        furigana: 'ドウメイショウジ',
+        hihyoji: '0',
+      },
+      {
+        corporateNumber: '8000000000037',
+        datasetVersionId: 1,
+        process: '21',
+        name: '株式会社フェニックス',
+        kind: '301',
+        prefectureCode: '13',
+        cityCode: '103',
+        prefectureName: '東京都',
+        cityName: '港区',
+        streetNumber: '芝公園一丁目',
+        addressOutside: null,
+        postCode: '1050011',
+        assignmentDate: '2015-10-05',
+        updateDate: '2024-03-31',
+        changeDate: '2024-03-31',
+        closeDate: '2024-03-31',
+        closeCause: '11',
+        successorCorporateNumber: null,
+        enName: null,
+        enPrefectureName: null,
+        enCityName: null,
+        enAddressOutside: null,
+        furigana: 'フェニックス',
+        hihyoji: '0',
+      },
+      {
+        corporateNumber: '8000000000045',
+        datasetVersionId: 1,
+        process: '01',
+        name: '株式会社フェニックスホールディングス',
+        kind: '301',
+        prefectureCode: '13',
+        cityCode: '103',
+        prefectureName: '東京都',
+        cityName: '港区',
+        streetNumber: '芝公園二丁目',
+        addressOutside: null,
+        postCode: '1050011',
+        assignmentDate: '2024-04-01',
+        updateDate: '2026-05-01',
+        changeDate: '2026-05-01',
+        closeDate: null,
+        closeCause: null,
+        successorCorporateNumber: null,
+        enName: null,
+        enPrefectureName: null,
+        enCityName: null,
+        enAddressOutside: null,
+        furigana: 'フェニックスホールディングス',
+        hihyoji: '0',
+      },
+    ];
+
+    function buildTestDb(
+      rows: typeof sampleRows,
+      capturedQueries: Array<{ sql: string; params: unknown[] }> = [],
+    ): DbClient {
+      return {
+        select: (fields?: unknown) => ({
+          from: () => ({
+            where: (cond?: unknown) => {
+              if (fields && typeof fields === 'object' && 'dataAsOf' in (fields as object)) {
+                return {
+                  orderBy: () => ({
+                    limit: () => Promise.resolve([{ id: 1, dataAsOf: '2026-10-01' }]),
+                  }),
+                };
+              }
+              if (cond) {
+                const compiled = dialect.sqlToQuery(sql`${cond as SQL}`);
+                capturedQueries.push(compiled);
+              }
+              return {
+                limit: (n: number) => Promise.resolve(rows.slice(0, n)),
+                orderBy: () => ({
+                  limit: (n: number) => ({
+                    offset: (o: number) => Promise.resolve(rows.slice(o, o + n)),
+                  }),
+                }),
+              };
+            },
+          }),
+        }),
+      } as unknown as DbClient;
+    }
+
+    it('getActiveDataAsOf returns active dataset date and handles missing dataset', async () => {
+      const provider = new DbCorporateDataProvider(buildTestDb(sampleRows));
+      const res = await provider.getActiveDataAsOf();
+      expect(res).toEqual({ ok: true, value: '2026-10-01' });
+
+      const emptyDb = {
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              orderBy: () => ({
+                limit: () => Promise.resolve([]),
+              }),
+            }),
+          }),
+        }),
+      } as unknown as DbClient;
+      const missingRes = await new DbCorporateDataProvider(emptyDb).getActiveDataAsOf();
+      expect(missingRes.ok).toBe(false);
+    });
+
+    it('findMergedPredecessors uses idx_corporate_numbers_name (`name IN (...)`) with bound parameters', async () => {
+      const captured: Array<{ sql: string; params: unknown[] }> = [];
+      const provider = new DbCorporateDataProvider(buildTestDb(sampleRows, captured));
+
+      const res = await provider.findMergedPredecessors('（株）旧スグクルテック', '9340001026142');
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.value).toHaveLength(1);
+        expect(res.value[0]?.corporate_number).toBe('6000000000003');
+      }
+
+      expect(captured).toHaveLength(1);
+      const firstQuery = captured[0];
+      expect(firstQuery).toBeDefined();
+      expect(firstQuery?.sql).toContain('"corporate_numbers"."name" in (');
+      expect(firstQuery?.sql).toContain('"corporate_numbers"."successor_corporate_number" = $');
+      // Ensure user input is parameterized, NOT interpolated directly into SQL text
+      expect(firstQuery?.sql).not.toContain('旧スグクルテック');
+      expect(firstQuery?.params).toContain('旧スグクルテック株式会社');
+      expect(firstQuery?.params).toContain('9340001026142');
+    });
+
+    it('enrichBatch resolves Stage 0 numbers, Stage 1 exact/Zengin/spelled-kana, homonyms via address_hint, and Stage 2 fallback without cross-column Stage 1 OR', async () => {
+      const captured: Array<{ sql: string; params: unknown[] }> = [];
+      const provider = new DbCorporateDataProvider(buildTestDb(sampleRows, captured));
+
+      const res = await provider.enrichBatch([
+        // 0: Stage 0 corporate_number direct hit
+        {
+          index: 0,
+          name: '（株）スグクル',
+          corporate_number: '9340001026142',
+          prefecture: null,
+          address_hint: null,
+        },
+        // 1: Stage 1 Zengin kana hit via furigana IN (...)
+        {
+          index: 1,
+          name: 'ｶ)ｽｸﾞｸﾙ',
+          corporate_number: null,
+          prefecture: null,
+          address_hint: null,
+        },
+        // 2: Homonymous company WITHOUT address_hint -> ambiguous
+        {
+          index: 2,
+          name: '同名商事株式会社',
+          corporate_number: null,
+          prefecture: null,
+          address_hint: null,
+        },
+        // 3: Homonymous company WITH Osaka address_hint -> matched to Osaka record
+        {
+          index: 3,
+          name: '同名商事株式会社',
+          corporate_number: null,
+          prefecture: null,
+          address_hint: '大阪府大阪市北区梅田1-2-2',
+        },
+        // 4: "フェニックス" hits ONLY closed `株式会社フェニックス` in Stage 1 -> falls through to Stage 2 and finds active `株式会社フェニックスホールディングス` -> ambiguous (not blindly locking onto closed)
+        {
+          index: 4,
+          name: 'フェニックス',
+          corporate_number: null,
+          prefecture: null,
+          address_hint: null,
+        },
+        // 5: Pre-marked invalid_reason -> invalid_input
+        {
+          index: 5,
+          name: null,
+          corporate_number: null,
+          prefecture: null,
+          address_hint: null,
+          invalid_reason: '法人番号のチェックデジットが一致しません',
+        },
+        // 6: Spelled-out half-width kana corporate kind (`ｶﾌﾞｼｷｶﾞｲｼｬ ｽｸﾞｸﾙ`) -> extracts `スグクル` and hits `furigana IN (...)`
+        {
+          index: 6,
+          name: 'ｶﾌﾞｼｷｶﾞｲｼｬ ｽｸﾞｸﾙ',
+          corporate_number: null,
+          prefecture: null,
+          address_hint: null,
+        },
+      ]);
+
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+
+      expect(res.value.data_as_of).toBe('2026-10-01');
+      expect(res.value.items[0]?.status).toBe('matched');
+      expect(res.value.items[0]?.corporation?.corporate_number).toBe('9340001026142');
+      expect(res.value.items[1]?.status).toBe('matched');
+      expect(res.value.items[1]?.corporation?.corporate_number).toBe('9340001026142');
+      expect(res.value.items[2]?.status).toBe('ambiguous');
+      expect(res.value.items[2]?.candidates.length).toBe(2);
+      expect(res.value.items[3]?.status).toBe('matched');
+      expect(res.value.items[3]?.corporation?.corporate_number).toBe('8000000000029');
+      expect(res.value.items[4]?.status).toBe('ambiguous');
+      expect(res.value.items[4]?.candidates).toHaveLength(2);
+      expect(res.value.items[5]?.status).toBe('invalid_input');
+      expect(res.value.items[6]?.status).toBe('matched');
+      expect(res.value.items[6]?.corporation?.corporate_number).toBe('9340001026142');
+
+      // Stage 1 `name IN (...)` and `furigana IN (...)` must be separate single-index queries (never combined with cross-column OR)
+      for (const q of captured) {
+        const hasNameIn = q.sql.includes('"corporate_numbers"."name" in (');
+        const hasFuriganaIn = q.sql.includes('"corporate_numbers"."furigana" in (');
+        expect(hasNameIn && hasFuriganaIn).toBe(false);
+        expect(q.sql).not.toContain('スグクル');
+        expect(q.sql).not.toContain('同名商事');
+        expect(q.sql).not.toContain('フェニックス');
+      }
+    });
+
+    it('enrichBatch recovers via per-item Stage 1 and Stage 2 when Stage 1 LIMIT 500 is exhausted', async () => {
+      const templateRow = sampleRows[2];
+      const targetRow = sampleRows[0];
+      if (!templateRow || !targetRow) throw new Error('Expected sampleRows fixtures');
+      // Simulate 500 unrelated homonym rows exhausting Stage 1 LIMIT 500, empty per-item Stage 1, and Stage 2 returning targetRow
+      const fillerRows = Array.from({ length: 500 }, (_, idx) => ({
+        ...templateRow,
+        corporateNumber: String(1000000000000 + idx),
+        name: '大量同名株式会社',
+      }));
+      let callCount = 0;
+      const limitExhaustDb = {
+        select: (fields?: unknown) => ({
+          from: () => ({
+            where: () => {
+              if (fields && typeof fields === 'object' && 'dataAsOf' in (fields as object)) {
+                return {
+                  orderBy: () => ({
+                    limit: () => Promise.resolve([{ id: 1, dataAsOf: '2026-10-01' }]),
+                  }),
+                };
+              }
+              callCount++;
+              return {
+                orderBy: () => ({
+                  limit: (n: number) => ({
+                    offset: () =>
+                      Promise.resolve(
+                        callCount === 1
+                          ? fillerRows.slice(0, n)
+                          : callCount === 2
+                            ? []
+                            : [targetRow],
+                      ),
+                  }),
+                }),
+              };
+            },
+          }),
+        }),
+      } as unknown as DbClient;
+
+      const provider = new DbCorporateDataProvider(limitExhaustDb);
+      const res = await provider.enrichBatch([
+        {
+          index: 0,
+          name: 'Sugukuru Co., Ltd.',
+          corporate_number: null,
+          prefecture: null,
+          address_hint: null,
+        },
+      ]);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        // 1: Stage 1 name batch (500 rows) -> 2: per-item Stage 1 (0 rows) -> 3: Stage 2 trigram en_name hit
+        expect(callCount).toBe(3);
+        expect(res.value.items[0]?.status).toBe('matched');
+        expect(res.value.items[0]?.corporation?.corporate_number).toBe('9340001026142');
+      }
     });
   });
 });

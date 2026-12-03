@@ -489,6 +489,8 @@ export function buildServerCard(): Record<string, unknown> {
         'lookup_corporate_by_number',
         'search_corporate_by_name',
         'lookup_invoice_issuer',
+        'verify_counterparty',
+        'enrich_corporate_batch',
         'validate_corporate_number',
         'normalize_company_name',
       ],

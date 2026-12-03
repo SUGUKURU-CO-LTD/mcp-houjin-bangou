@@ -18,7 +18,7 @@
 
 ## 30秒で導入（APIキー不要・ホスト版）
 
-エンドポイント **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** を追加するだけで、全5ツール・4プロンプト・インタラクティブ MCP Apps UI を即座に利用できます（[Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou) に `jp.co.sugu-kuru/mcp-houjin-bangou` として公開中）。
+エンドポイント **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** を追加するだけで、全7ツール・4プロンプト・インタラクティブ MCP Apps UI を即座に利用できます（[Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou) に `jp.co.sugu-kuru/mcp-houjin-bangou` として公開中）。
 
 - **ChatGPT（公開プラグイン）**:
   [ChatGPT プラグインページ（Japan Company & Invoice Check）](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2) からワンクリックで接続できます（認証不要）。
@@ -41,11 +41,13 @@
 
 Claude、ChatGPT、Cursor、Google Antigravity、VS Code Copilot などの MCP 対応クライアントから、以下の機能を利用できます。
 
-1. **法人番号（13桁）による法人照会** (`lookup_corporate_by_number`) — 1件の法人番号から商号・フリガナ・本店所在地・郵便番号・法人種別・閉鎖の有無と事由・承継先法人番号（`successor_corporate_number`）・住居表示実施に伴う所在地注記フラグ（`address_may_be_outdated`）を取得できます。
-2. **法人名による検索** (`search_corporate_by_name`) — 都道府県コード（`01`〜`47`）での絞り込み・カーソルページングに加え、ホスト版DBでは**完全一致・存続法人優先の2段階ランキング**、半角/全角英数字および半角/全角スペース展開（`Apple Japan` ⇔ `Ａｐｐｌｅ　Ｊａｐａｎ`）、旧字体⇔新字体双方向展開（`野村証券` ⇔ `野村證券`、`高橋` ⇔ `髙橋`）、小書きカナ双方向展開（`キャノン` ⇔ `キヤノン`、`富士フィルム` ⇔ `富士フイルム`）、ひらがな→カタカナ併記検索（`すぐくる` → `スグクル`）に対応しています。
-3. **適格請求書発行事業者（`T`+13桁）の照会** (`lookup_invoice_issuer`) — 登録番号（`T` + 13桁）の登録状態、登録年月日、取消・失効年月日、および指定した取引基準日（`reference_date`）時点での登録有効性の事実確認（`was_registered_on_reference_date`）を行います。
-4. **チェックデジットのローカル検証** (`validate_corporate_number`) — 外部通信を一切行わずに13桁の法人番号の検査用数字（モジュラス9）を検証します。
-5. **会社名の表記揺れ正規化** (`normalize_company_name`) — `(株)` / `㈱` / `株式会社` 等の略称展開・前後位置変換、各種法人種別の分離、英語表記（`K.K.` / `Co., Ltd.` / `LLC` 等）の変換、NFKC、旧字体→新字体変換（全75字）、異体字セレクタ（IVS）除去を決定論的に実行し、正規化後商号と検索最適化クエリを生成します。
+1. **法人番号（13桁）による法人照会** (`lookup_corporate_by_number`) — 1件の法人番号から商号・フリガナ・登録英語表記・本店所在地・郵便番号・法人種別・指定年月日・直近変更日・閉鎖の有無と事由・承継先法人番号（`successor_corporate_number`）・住居表示実施に伴う所在地注記フラグ（`address_may_be_outdated`）を取得できます。
+2. **法人名による検索** (`search_corporate_by_name`) — 都道府県コード（`01`〜`47`）での絞り込み・カーソルページングに加え、ホスト版DBでは**完全一致・存続法人優先の2段階ランキング**、半角/全角英数字および半角/全角スペース展開（`Apple Japan` ⇔ `Ａｐｐｌｅ　Ｊａｐａｎ`）、旧字体⇔新字体双方向展開（`野村証券` ⇔ `野村證券`、`高橋` ⇔ `髙橋`）、小書きカナ双方向展開（`キャノン` ⇔ `キヤノン`、`富士フィルム` ⇔ `富士フイルム`）、全銀協半角カナ（`ｶ)ｽｸﾞｸﾙ` 等）、登録英語商号、ひらがな→カタカナ併記検索（`すぐくる` → `スグクル`）に対応しています。
+3. **適格請求書発行事業者（`T`+13桁）の照会** (`lookup_invoice_issuer`) — 登録番号（`T` + 13桁）の登録状態、複数登録期間（`periods`）、法人向けの国内外区分（`country`）、および指定した取引基準日（`reference_date`）時点での登録有効性の事実確認（`was_registered_on_reference_date`）を行います。
+4. **単一取引先の1ショット総合突合** (`verify_counterparty`) — 請求書・契約書記載の社名・住所・法人番号・T番号・取引基準日（`reference_date`）を1回で照合し、75字種旧字体・前後株・全銀カナ・漢数字街区符号・住居表示変更フラグ（`hihyoji`）・合併承継元/先・基準日時点のインボイス有効性を決定論的に一括判定します（税務判断非提供・個人事業者PII完全保護）。
+5. **法人マスタ限定バッチ名寄せ（最大20社）** (`enrich_corporate_batch`) — 法人番号公表データ（法人のみ）に限定し、最大20社の社名または13桁法人番号から正式商号・郵便番号・本店所在地・存続状態を一括補完し、1クリックTSVエクスポートを提供します（個人情報を含むインボイスT番号の一括照会は行いません）。
+6. **チェックデジットのローカル検証** (`validate_corporate_number`) — 外部通信を一切行わずに13桁の法人番号の検査用数字（モジュラス9）を検証します。
+7. **会社名の表記揺れ正規化** (`normalize_company_name`) — `(株)` / `㈱` / `株式会社` 等の略称展開・前後位置変換、全銀協カナ（`ｶ)` 等）、各種法人種別の分離、英語表記（`K.K.` / `Co., Ltd.` / `LLC` 等）の変換、NFKC、旧字体→新字体変換（全75字）、異体字セレクタ（IVS）除去を決定論的に実行し、正規化後商号と検索最適化クエリを生成します。
 
 ---
 
@@ -53,15 +55,15 @@ Claude、ChatGPT、Cursor、Google Antigravity、VS Code Copilot などの MCP �
 
 ### 1. ホスト版 / PostgreSQL モード（`DATA_SOURCE=db` — リモート Streamable HTTP）
 
-- 国税庁の「法人番号公表サイト」および「適格請求書発行事業者公表サイト」の公開ダウンロードデータ（全件 CSV）を月1回取り込んだ PostgreSQL 16（`pg_trgm`）データベースから全5ツール（`lookup_invoice_issuer` を含む）に高速応答します。
+- 国税庁の「法人番号公表サイト」および「適格請求書発行事業者公表サイト」の公開ダウンロードデータ（全件 CSV）を月1回取り込んだ PostgreSQL 16（`pg_trgm`）データベースから全7ツール（`lookup_invoice_issuer`・`verify_counterparty`・`enrich_corporate_batch` を含む）に高速応答します。
 - 利用者側での API キー取得は不要であり、実行時に国税庁 Web-API のアプリケーション ID を使用しません。
 - `/mcp` エンドポイントへの `Origin` ヘッダ許可リスト検証、接続元 IP アドレス単位のレート制限（`Retry-After` 付与）、およびデータベースの 3 ロール権限分離（`houjin_admin` / `houjin_ingest` / `houjin_reader`）を備えています。
 
 ### 2. ローカル実行 / セルフホストモード（HTTP）
 
 - 利用者自身の環境でローカル Streamable HTTP サーバー（既定ポート `3001`）を起動し、以下のいずれかで利用できます：
-  - **国税庁 Web-API モード（`DATA_SOURCE=web-api`、既定）**: 利用者自身が取得した `NTA_APPLICATION_ID` を使って法人番号の照会・検索を行います。※ `lookup_invoice_issuer` はデータベース接続専用のため、`web-api` モードでは `DATA_UNAVAILABLE` を返します（インボイス照会にはホスト版または下記 DB モードをご利用ください）。
-  - **ローカル PostgreSQL モード（`DATA_SOURCE=db`）**: `npm run db:migrate`（同梱の `drizzle/` SQL マイグレーション適用）および取り込み CLI（`src/ingest/cli.ts`）で公表 CSV を投入した手元の PostgreSQL 16（`DATABASE_URL`）に接続し、全5ツールをローカル運用できます。
+  - **国税庁 Web-API モード（`DATA_SOURCE=web-api`、既定）**: 利用者自身が取得した `NTA_APPLICATION_ID` を使って法人番号の照会・検索・法人情報側の突合およびバッチ名寄せを行います。※ インボイス公表データ照会（`lookup_invoice_issuer` および `verify_counterparty` のインボイス登録判定）はデータベース接続専用のため、`web-api` モードではホスト版または下記 DB モードをご利用ください。
+  - **ローカル PostgreSQL モード（`DATA_SOURCE=db`）**: `npm run db:migrate`（同梱の `drizzle/` SQL マイグレーション適用）および取り込み CLI（`src/ingest/cli.ts`）で公表 CSV を投入した手元の PostgreSQL 16（`DATABASE_URL`）に接続し、全7ツールをローカル運用できます。
 
 ```bash
 # 国税庁 Web-API モードで起動（既定ポート: 3001）
@@ -124,19 +126,21 @@ Claude Desktop ではアプリ内の **「設定 → コネクタ（Connectors�
 
 ---
 
-## ツール一覧（全5ツール）
+## ツール一覧（全7ツール）
 
 | ツール名 | 用途 | アノテーション (`readOnly` / `destructive` / `idempotent` / `openWorld`※) | 備考 |
 |---|---|---|---|
-| `lookup_corporate_by_number` | 13桁の法人番号による単一法人照会 | `true` / `false` / `true` / `true` | 基本情報・閉鎖情報・承継先法人番号（`successor_corporate_number`）・所在地注記フラグを返却。UI `ui://corporate-card/mcp-app.html` 対応 |
-| `search_corporate_by_name` | 法人名による検索 | `true` / `false` / `true` / `true` | 都道府県コード（`01`〜`47`）・`limit`（`1`〜`20`）・`cursor` 対応。略称・旧字体は先に `normalize_company_name` を実行。UI `ui://search-results/mcp-app.html` 対応 |
-| `lookup_invoice_issuer` | 適格請求書発行事業者（`T`+13桁）の照会 | `true` / `false` / `true` / `true` | `reference_date`（`YYYY-MM-DD`）で基準日有効性（`was_registered_on_reference_date`）を照合。**ホスト版 / `DATA_SOURCE=db` 専用**。UI `ui://corporate-card/mcp-app.html` 対応 |
+| `lookup_corporate_by_number` | 13桁の法人番号による単一法人照会 | `true` / `false` / `true` / `true` | 基本情報・英語表記・指定/変更日・閉鎖情報・承継先法人番号・所在地注記フラグを返却。UI `ui://corporate-card/mcp-app.html` 対応 |
+| `search_corporate_by_name` | 法人名による検索 | `true` / `false` / `true` / `true` | 都道府県コード（`01`〜`47`）・`limit`（`1`〜`20`）・`cursor` 対応。日本語・英語・全銀カナ対応。UI `ui://search-results/mcp-app.html` 対応 |
+| `lookup_invoice_issuer` | 適格請求書発行事業者（`T`+13桁）の照会 | `true` / `false` / `true` / `true` | `reference_date`（`YYYY-MM-DD`）で基準日有効性・複数登録期間 `periods` を照合。**ホスト版 / `DATA_SOURCE=db` 専用**。UI `ui://corporate-card/mcp-app.html` 対応 |
+| `verify_counterparty` | 単一取引先の1ショット総合突合 | `true` / `false` / `true` / `true` | 社名・住所・法人番号・T番号・基準日を一括照合し、差異ハイライトと稟議貼付用TSVコピーを提供。UI `ui://corporate-card/mcp-app.html` 対応 |
+| `enrich_corporate_batch` | 法人マスタ限定バッチ名寄せ（最大20社） | `true` / `false` / `true` / `true` | 法人番号公表データ専用（T番号一括照会不可）。Stage 1 B-tree + Stage 2 検索と1クリックTSV出力を提供。UI `ui://search-results/mcp-app.html` 対応 |
 | `validate_corporate_number` | 法人番号チェックデジット検証 | `true` / `false` / `true` / `false` | ローカル純粋関数（外部通信なし、両モード共通） |
 | `normalize_company_name` | 会社名の表記揺れ正規化 | `true` / `false` / `true` / `false` | ローカル純粋関数（`normalized_name`・`legal_type`・`search_query_optimized` を出力、両モード共通） |
 
 ※ **`openWorld` アノテーションに関する注記**:
 `openWorldHint` はサーバーがツールごとに宣言する注釈（メタデータ）であり、クライアントから送信されるものではありません。
-- ディレクトリ掲載基準（公開実体エンティティを扱うツールは `true`、仕様書 v1.8+）に基づき、照会ツール3種（`lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`）はホスト版・ローカル版ともに `openWorldHint: true` となります。
+- ディレクトリ掲載基準（公開実体エンティティを扱うツールは `true`、仕様書 v1.8+）に基づき、照会ツール5種（`lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`, `verify_counterparty`, `enrich_corporate_batch`）はホスト版・ローカル版ともに `openWorldHint: true` となります。
 - 純粋関数ツール2種（`validate_corporate_number`, `normalize_company_name`）は外部通信を行わずローカル計算のみで完結するため、両モードで `openWorldHint: false` です。
 
 ---

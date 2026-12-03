@@ -15,8 +15,12 @@ import {
 } from '@modelcontextprotocol/ext-apps';
 import { executeCopyInteraction, type DocumentWithPermissionsPolicy } from './clipboard';
 import {
+  buildBatchEnrichArgsFromOutput,
+  buildBatchEnrichTsv,
+  buildBatchResultsViewModel,
   buildCorporateCardViewModel,
   buildCorporateMasterCopyText,
+  buildCounterpartyCardViewModel,
   buildInvoiceCardViewModel,
   buildLookupByNumberArgs,
   buildLookupInvoiceArgs,
@@ -24,11 +28,18 @@ import {
   buildPaginatedSearchArgs,
   buildSearchResultsViewModel,
   buildSearchSimilarArgs,
+  buildVerificationAuditCopyText,
+  buildVerifyCounterpartyArgs,
   extractQueryContextFromCursor,
   extractReferenceDateFromContent,
   extractSearchQueryFromContent,
   extractToolErrorViewModel,
+  inferUiToolNameFromArgs,
+  isBatchEnrichOutput,
   isInvoiceOutput,
+  isVerifyCounterpartyOutput,
+  type BatchEnrichUiOutput,
+  type BatchStatusFilter,
   type CorporateCardViewModel,
   type InvoiceCardViewModel,
   type InvoiceRegistrationPeriod,
@@ -38,6 +49,7 @@ import {
   type SearchQueryContext,
   type SearchResultsViewModel,
   type ToolErrorViewModel,
+  type VerifyCounterpartyUiOutput,
 } from './shared';
 
 function isReducedMotionPreferred(): boolean {
@@ -108,11 +120,20 @@ type ViewState =
       referenceDate: string;
     }
   | {
+      kind: 'counterparty-card';
+      output: VerifyCounterpartyUiOutput;
+    }
+  | {
       kind: 'search-results';
       output: SearchCorporateOutput;
       queryContext: SearchQueryContext | null;
       pageHistory: SearchPageSnapshot[];
       filter: StatusFilter;
+    }
+  | {
+      kind: 'batch-results';
+      output: BatchEnrichUiOutput;
+      filter: BatchStatusFilter;
     }
   | {
       kind: 'error';
@@ -1849,6 +1870,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
             if (signal.aborted) return;
             pendingToolInput = savedCall;
             if (
+              savedCall.name === 'search_corporate_by_name' &&
               typeof savedCall.arguments['name'] === 'string' &&
               savedCall.arguments['name'].trim() !== ''
             ) {
@@ -1891,6 +1913,815 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     return panel;
   }
 
+  function buildCounterpartyCardElement(
+    state: Extract<ViewState, { kind: 'counterparty-card' }>,
+    focusHeading: boolean,
+  ): HTMLElement {
+    const vm = buildCounterpartyCardViewModel(state.output);
+    if (vm === null) {
+      const empty = document.createElement('section');
+      empty.className = 'empty-state';
+      const p = document.createElement('p');
+      p.textContent = '取引先の突合結果がありません。';
+      empty.appendChild(p);
+      return empty;
+    }
+
+    const card = document.createElement('article');
+    card.className = 'surface-card';
+
+    const header = document.createElement('section');
+    header.className = 'header';
+
+    const titleWrap = document.createElement('div');
+    const h1 = document.createElement('h1');
+    h1.id = 'counterparty-audit-heading';
+    h1.textContent = vm.heading;
+    if (focusHeading) {
+      h1.tabIndex = -1;
+    }
+    titleWrap.appendChild(h1);
+
+    const subMetaParts: string[] = ['取引先1ショット総合突合'];
+    if (vm.corporation) {
+      subMetaParts.push(`法人番号: ${vm.corporation.corporate_number}`);
+    }
+    if (vm.invoice_vm) {
+      subMetaParts.push(`登録番号: ${vm.invoice_vm.registration_number}`);
+    } else if (vm.invoice_queried_number) {
+      subMetaParts.push(`登録番号: ${vm.invoice_queried_number}`);
+    }
+    const subP = document.createElement('p');
+    subP.className = 'kana tabular';
+    subP.textContent = subMetaParts.join(' ／ ');
+    titleWrap.appendChild(subP);
+
+    const overallPill = createStatusPill(
+      vm.overall_badge.className,
+      vm.overall_badge.glyph,
+      vm.overall_badge.label,
+    );
+    header.append(titleWrap, overallPill);
+    card.appendChild(header);
+
+    if (vm.individual_privacy_notice !== null) {
+      const priv = document.createElement('p');
+      priv.className = 'notice-box';
+      priv.textContent = vm.individual_privacy_notice;
+      card.appendChild(priv);
+    }
+
+    // 1. 入力値 vs 公表データ 突合比較テーブル（個人事業者以外で比較対象がある場合）
+    const showDiffTable =
+      vm.name_match.status !== 'not_applicable' || vm.address_match.status !== 'not_applicable';
+    if (
+      showDiffTable &&
+      (vm.name_match.input_value !== null ||
+        vm.address_match.input_value !== null ||
+        vm.corporation !== null)
+    ) {
+      const diffWrap = document.createElement('div');
+      diffWrap.className = 'table-wrap diff-table-wrap';
+      diffWrap.tabIndex = 0;
+      diffWrap.setAttribute('role', 'region');
+      diffWrap.setAttribute('aria-labelledby', 'counterparty-audit-heading');
+
+      const table = document.createElement('table');
+      table.className = 'diff-table';
+      const caption = document.createElement('caption');
+      caption.className = 'visually-hidden';
+      caption.textContent = '入力された商号・所在地と国税庁公表データの突合比較一覧';
+      table.appendChild(caption);
+
+      const cols = ['項目', '入力値', '公表データ', '判定・差異'] as const;
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      for (const col of cols) {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = col;
+        headRow.appendChild(th);
+      }
+      thead.appendChild(headRow);
+
+      const tbody = document.createElement('tbody');
+      const appendComparisonRow = (
+        fieldLabel: string,
+        comp: typeof vm.name_match,
+        extraOfficialSub?: string | null,
+      ): void => {
+        if (comp.status === 'not_applicable' && comp.official_value === null) return;
+        const tr = document.createElement('tr');
+        tr.className = 'result-row diff-row';
+
+        const tdLabel = document.createElement('td');
+        tdLabel.dataset['label'] = cols[0];
+        tdLabel.className = 'diff-field-label';
+        tdLabel.textContent = fieldLabel;
+
+        const tdInput = document.createElement('td');
+        tdInput.dataset['label'] = cols[1];
+        tdInput.textContent = comp.input_value ?? '（未指定）';
+
+        const tdOfficial = document.createElement('td');
+        tdOfficial.dataset['label'] = cols[2];
+        const offMain = document.createElement('div');
+        offMain.textContent = comp.official_value ?? '（該当なし）';
+        tdOfficial.appendChild(offMain);
+        if (extraOfficialSub) {
+          const sub = document.createElement('div');
+          sub.className = 'en-sub';
+          sub.textContent = extraOfficialSub;
+          tdOfficial.appendChild(sub);
+        }
+
+        const tdVerdict = document.createElement('td');
+        tdVerdict.dataset['label'] = cols[3];
+        tdVerdict.appendChild(
+          createStatusPill(comp.badge.className, comp.badge.glyph, comp.badge.label),
+        );
+        if (comp.differences.length > 0) {
+          const diffList = document.createElement('div');
+          diffList.className = 'diff-notes';
+          diffList.textContent = comp.differences.join(' ／ ');
+          tdVerdict.appendChild(diffList);
+        }
+
+        tr.append(tdLabel, tdInput, tdOfficial, tdVerdict);
+        tbody.appendChild(tr);
+      };
+
+      const officialSubName = [vm.corporation?.name_kana ?? '', vm.corporation?.en_name ?? '']
+        .filter(Boolean)
+        .join(' / ');
+      appendComparisonRow('商号・名称', vm.name_match, officialSubName || null);
+
+      const officialSubAddr = vm.corporation
+        ? `〒${vm.corporation.post_code_display}${vm.corporation.en_address ? ` / ${vm.corporation.en_address}` : ''}`
+        : null;
+      appendComparisonRow('本店所在地', vm.address_match, officialSubAddr);
+
+      table.append(thead, tbody);
+      diffWrap.appendChild(table);
+      card.appendChild(diffWrap);
+    }
+
+    // 2. 法人ステータス・合併承継情報 & インボイス概要ファクトリスト
+    const facts = document.createElement('dl');
+    facts.className = 'facts';
+
+    if (vm.corporation) {
+      const corp = vm.corporation;
+      const corpCode = document.createElement('code');
+      corpCode.textContent = corp.corporate_number;
+      appendFact(facts, '法人番号', corpCode);
+      appendFact(
+        facts,
+        '法人状態',
+        createStatusPill(
+          corp.status_badge.className,
+          corp.status === 'closed' ? '■' : '●',
+          corp.status_badge.label,
+        ),
+      );
+      if (
+        corp.assignment_date !== null ||
+        corp.change_date !== null ||
+        corp.process_label !== null
+      ) {
+        const lifeParts: string[] = [];
+        if (corp.assignment_date) lifeParts.push(`指定日: ${corp.assignment_date}`);
+        if (corp.change_date || corp.process_label) {
+          lifeParts.push(
+            `直近異動: ${corp.change_date ?? ''}${corp.process_label ? ` (${corp.process_label})` : ''}`.trim(),
+          );
+        }
+        const lifeSpan = document.createElement('span');
+        lifeSpan.className = 'tabular';
+        lifeSpan.textContent = lifeParts.join(' ／ ');
+        appendFact(facts, '法人履歴シグナル', lifeSpan);
+      }
+      if (corp.status === 'closed' || corp.close_date !== null || corp.close_cause !== null) {
+        appendFact(
+          facts,
+          '閉鎖情報',
+          `${corp.close_date ?? '日付不明'}${corp.close_cause ? `（${corp.close_cause}）` : ''}`,
+        );
+      }
+      if (vm.successor_corporation || corp.successor_corporate_number) {
+        const succNum =
+          vm.successor_corporation?.corporate_number ?? corp.successor_corporate_number;
+        if (succNum !== null) {
+          const succWrap = document.createElement('div');
+          succWrap.className = 'inline-fact-action';
+          const succLabel = document.createElement('span');
+          succLabel.textContent = vm.successor_corporation
+            ? `${vm.successor_corporation.name}（${succNum}）`
+            : succNum;
+          succWrap.appendChild(succLabel);
+          if (canCallServerTools()) {
+            const succBtn = document.createElement('button');
+            succBtn.type = 'button';
+            succBtn.id = 'lookup-successor';
+            succBtn.className = 'btn-ghost';
+            succBtn.textContent = '承継先法人を照会 →';
+            succBtn.addEventListener('click', () => {
+              void executeDrillCorporate(succNum, '突合結果カードに戻る', '#lookup-successor');
+            });
+            succWrap.appendChild(succBtn);
+          }
+          appendFact(facts, '承継先法人', succWrap);
+        }
+      }
+      if (vm.predecessor_corporation) {
+        const pred = vm.predecessor_corporation;
+        const predWrap = document.createElement('div');
+        predWrap.className = 'inline-fact-action';
+        const predSpan = document.createElement('span');
+        predSpan.textContent = `${pred.name}（${pred.corporate_number}${pred.close_date ? ` / 閉鎖日: ${pred.close_date}` : ''}）`;
+        predWrap.appendChild(predSpan);
+        if (canCallServerTools()) {
+          const predBtn = document.createElement('button');
+          predBtn.type = 'button';
+          predBtn.id = 'lookup-predecessor';
+          predBtn.className = 'btn-ghost';
+          predBtn.textContent = '旧法人カードを表示 →';
+          predBtn.addEventListener('click', () => {
+            void executeDrillCorporate(
+              pred.corporate_number,
+              '突合結果カードに戻る',
+              '#lookup-predecessor',
+            );
+          });
+          predWrap.appendChild(predBtn);
+        }
+        appendFact(facts, '合併承継元（旧法人）', predWrap);
+      }
+    }
+
+    if (vm.invoice_vm) {
+      const invVm = vm.invoice_vm;
+      const invWrap = document.createElement('div');
+      invWrap.className = 'inline-fact-action';
+      const invCode = document.createElement('code');
+      invCode.textContent = invVm.registration_number;
+      invWrap.append(
+        invCode,
+        createStatusPill(
+          invVm.status_badge.className,
+          invVm.status_badge.glyph,
+          invVm.status_badge.label,
+        ),
+      );
+      const countryPill = createCountryPill(invVm);
+      if (countryPill !== null) {
+        invWrap.appendChild(countryPill);
+      }
+      appendFact(facts, 'インボイス登録', invWrap);
+
+      if (invVm.periods.length > 1) {
+        appendFact(
+          facts,
+          '登録期間履歴',
+          createPeriodTimelineElement(invVm.periods, vm.input.reference_date ?? ''),
+        );
+      } else if (invVm.registration_date !== null) {
+        const regSummary = [
+          `登録: ${invVm.registration_date}`,
+          invVm.cancellation_date ? `取消: ${invVm.cancellation_date}` : '',
+          invVm.expiration_date ? `失効: ${invVm.expiration_date}` : '',
+        ]
+          .filter(Boolean)
+          .join(' ／ ');
+        const regSpan = document.createElement('span');
+        regSpan.className = 'tabular';
+        regSpan.textContent = regSummary;
+        appendFact(facts, 'インボイス期間', regSpan);
+      }
+
+      if (invVm.reference_date_verdict !== null) {
+        const vPill = createStatusPill(
+          invVm.reference_date_verdict.className,
+          invVm.reference_date_verdict.glyph,
+          `${vm.input.reference_date ? `${vm.input.reference_date}: ` : ''}${invVm.reference_date_verdict.label}`,
+        );
+        appendFact(facts, '基準日判定', vPill);
+      }
+    } else if (vm.invoice_lookup_source === 'unavailable_in_web_api' && vm.invoice_queried_number) {
+      appendFact(
+        facts,
+        'インボイス登録',
+        `${vm.invoice_queried_number}（ローカル web-api モードのため未照会）`,
+      );
+    }
+
+    const asOfParts: string[] = [];
+    if (vm.corporate_data_as_of) asOfParts.push(`法人: ${vm.corporate_data_as_of}`);
+    if (vm.invoice_data_as_of) asOfParts.push(`インボイス: ${vm.invoice_data_as_of}`);
+    if (asOfParts.length > 0 || vm.data_as_of !== null) {
+      const asOfSpan = document.createElement('span');
+      asOfSpan.className = 'tabular';
+      asOfSpan.textContent = asOfParts.length > 0 ? asOfParts.join(' ／ ') : (vm.data_as_of ?? '');
+      appendFact(facts, 'データ時点', asOfSpan);
+    }
+
+    if (facts.children.length > 0) {
+      card.appendChild(facts);
+    }
+
+    // 3. 確認事項・差異リスト
+    if (vm.findings.length > 0) {
+      const findingsSec = document.createElement('section');
+      findingsSec.className = 'audit-findings';
+      const fh2 = document.createElement('h2');
+      fh2.textContent = '確認事項・検出された表記差';
+      const ul = document.createElement('ul');
+      ul.className = 'findings-list';
+      for (const f of vm.findings) {
+        const li = document.createElement('li');
+        li.textContent = f;
+        ul.appendChild(li);
+      }
+      findingsSec.append(fh2, ul);
+      card.appendChild(findingsSec);
+    }
+
+    if (vm.reference_date_after_data_as_of && vm.invoice_data_as_of !== null) {
+      const horizonWarn = document.createElement('p');
+      horizonWarn.className = 'address-warning';
+      horizonWarn.textContent = `※基準日（${vm.input.reference_date ?? ''}）はインボイス公表データ時点（${vm.invoice_data_as_of}）より後の日付のため、データ時点以降の登録取消・失効等は反映されていません。`;
+      card.appendChild(horizonWarn);
+    }
+
+    // 4. 候補複数 (ambiguous) または番号誤記候補がある場合の候補一覧
+    if (vm.candidates.length > 0) {
+      const candSec = document.createElement('section');
+      candSec.className = 'invoice-section';
+      const ch2 = document.createElement('h2');
+      ch2.textContent = `候補法人一覧（${vm.candidates.length}件）`;
+      candSec.appendChild(ch2);
+
+      const candList = document.createElement('ul');
+      candList.className = 'candidate-list';
+      for (const cand of vm.candidates) {
+        const li = document.createElement('li');
+        li.className = 'candidate-item';
+        const code = document.createElement('code');
+        code.textContent = cand.corporate_number;
+        li.appendChild(code);
+
+        if (canCallServerTools()) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'corp-select-btn';
+          btn.textContent = cand.name;
+          btn.setAttribute(
+            'aria-label',
+            `${cand.name}（法人番号 ${cand.corporate_number}）の詳細カードを表示`,
+          );
+          btn.addEventListener('click', () => {
+            void executeDrillCorporate(cand.corporate_number, '突合結果カードに戻る');
+          });
+          li.appendChild(btn);
+        } else {
+          const span = document.createElement('span');
+          span.textContent = cand.name;
+          li.appendChild(span);
+        }
+
+        const loc = document.createElement('span');
+        loc.className = 'hint';
+        loc.textContent = `（${cand.location}）`;
+        li.appendChild(loc);
+        candList.appendChild(li);
+      }
+      candSec.appendChild(candList);
+      card.appendChild(candSec);
+    }
+
+    // 5. アクションバー（稟議貼付用コピー・マスタコピー・法人基本カード遷移）
+    const actions = document.createElement('section');
+    actions.className = 'actions';
+    actions.appendChild(
+      createCopyControl(
+        'copy-audit-record',
+        '稟議・確認記録をコピー',
+        buildVerificationAuditCopyText(vm),
+        '取引先突合の稟議・確認記録（TSV形式）をコピー',
+      ),
+    );
+    if (vm.corporation !== null) {
+      actions.appendChild(
+        createCopyControl(
+          'copy-master-record',
+          'マスタ登録用に一括コピー',
+          buildCorporateMasterCopyText(vm.corporation, vm.invoice_vm),
+          `${vm.corporation.name} の取引先マスタ登録用情報を一括コピー`,
+        ),
+      );
+      if (canCallServerTools()) {
+        const corpCardBtn = document.createElement('button');
+        corpCardBtn.type = 'button';
+        corpCardBtn.id = 'view-corporate-card';
+        corpCardBtn.className = 'btn-secondary';
+        corpCardBtn.textContent = '法人基本情報カードを表示';
+        const corpNum = vm.corporation.corporate_number;
+        corpCardBtn.addEventListener('click', () => {
+          void executeDrillCorporate(corpNum, '突合結果カードに戻る', '#view-corporate-card');
+        });
+        actions.appendChild(corpCardBtn);
+      }
+    }
+    card.appendChild(actions);
+
+    // 6. 基準日を変更して再突合
+    if (canCallServerTools() && vm.reverify_base_args !== null) {
+      const reverifySec = document.createElement('section');
+      reverifySec.className = 'invoice-section';
+      const controls = document.createElement('div');
+      controls.className = 'invoice-controls';
+
+      const dateGroup = document.createElement('div');
+      dateGroup.className = 'field-group';
+      const dateLabel = document.createElement('label');
+      dateLabel.htmlFor = 'reverify-ref-date';
+      dateLabel.textContent = '取引基準日を指定して再突合';
+      const dateInput = document.createElement('input');
+      dateInput.type = 'date';
+      dateInput.id = 'reverify-ref-date';
+      dateInput.value = vm.input.reference_date ?? '';
+      dateGroup.append(dateLabel, dateInput);
+
+      const reverifyBtn = document.createElement('button');
+      reverifyBtn.type = 'button';
+      reverifyBtn.id = 'reverify-counterparty-date';
+      reverifyBtn.className = 'btn-secondary';
+      reverifyBtn.textContent = '基準日で再突合';
+      reverifyBtn.addEventListener('click', () => {
+        const nextArgs = buildVerifyCounterpartyArgs(vm.input, dateInput.value);
+        if (!nextArgs) return;
+        void (async () => {
+          const signal = nextAbortSignal();
+          renderLoadingSkeleton(
+            `基準日 ${dateInput.value || '指定なし'} で取引先情報を再突合しています...`,
+          );
+          try {
+            const res = await app.callServerTool(
+              { name: 'verify_counterparty', arguments: nextArgs },
+              { signal },
+            );
+            if (signal.aborted) return;
+            if (res.isError) {
+              const errVm = extractToolErrorViewModel(res) ?? {
+                code: 'INTERNAL_ERROR',
+                message: '再突合に失敗しました。',
+                is_data_unavailable: false,
+                is_rate_limited: false,
+                is_not_found: false,
+                is_invalid_input: false,
+              };
+              pushHistoryAndTransition(
+                { kind: 'error', error: errVm },
+                '突合結果カードに戻る',
+                '#reverify-counterparty-date',
+              );
+              return;
+            }
+            const nextOut = (res.structuredContent ?? {}) as VerifyCounterpartyUiOutput;
+            lastToolCall = { name: 'verify_counterparty', arguments: nextArgs };
+            currentState = { kind: 'counterparty-card', output: nextOut };
+            renderCurrentState(true);
+            const updatedVm = buildCounterpartyCardViewModel(nextOut);
+            if (updatedVm) {
+              void syncModelContext(
+                `ユーザーが基準日 (${dateInput.value || '指定なし'}) で取引先を再突合: ${updatedVm.overall_badge.label}`,
+                {
+                  overall_status: updatedVm.overall_status,
+                  reference_date: dateInput.value || null,
+                },
+              );
+            }
+          } catch (err) {
+            if (signal.aborted) return;
+            pushHistoryAndTransition(
+              {
+                kind: 'error',
+                error: {
+                  code: 'INTERNAL_ERROR',
+                  message: err instanceof Error ? err.message : '再突合に失敗しました。',
+                  is_data_unavailable: false,
+                  is_rate_limited: false,
+                  is_not_found: false,
+                  is_invalid_input: false,
+                },
+              },
+              '突合結果カードに戻る',
+              '#reverify-counterparty-date',
+            );
+          }
+        })();
+      });
+
+      controls.append(dateGroup, reverifyBtn);
+      reverifySec.appendChild(controls);
+      card.appendChild(reverifySec);
+    }
+
+    const footer = createFooter(vm.attribution, vm.tax_disclaimer);
+    if (footer !== null) {
+      card.appendChild(footer);
+    }
+
+    return card;
+  }
+
+  function buildBatchResultsElement(
+    state: Extract<ViewState, { kind: 'batch-results' }>,
+    focusHeading: boolean,
+  ): HTMLElement {
+    const vm = buildBatchResultsViewModel(state.output);
+    const container = document.createElement('section');
+
+    if (vm === null || vm.items.length === 0) {
+      const emptyBox = document.createElement('div');
+      emptyBox.className = 'empty-state';
+      const emptyP = document.createElement('p');
+      emptyP.className = 'empty';
+      emptyP.textContent = '一括名寄せ結果がありません。';
+      emptyBox.appendChild(emptyP);
+      container.appendChild(emptyBox);
+      return container;
+    }
+
+    const summary = document.createElement('section');
+    summary.className = 'summary';
+
+    const h1 = document.createElement('h1');
+    h1.id = 'batch-results-heading';
+    h1.textContent = '法人マスタ一括名寄せ結果';
+    if (focusHeading) {
+      h1.tabIndex = -1;
+    }
+
+    const countP = document.createElement('p');
+    countP.className = 'tabular';
+    countP.textContent =
+      vm.data_as_of !== null
+        ? `${vm.summary_text}（データ時点: ${vm.data_as_of}）`
+        : vm.summary_text;
+
+    summary.append(h1, countP);
+    container.appendChild(summary);
+
+    // 1クリック TSV エクスポートバー
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.appendChild(
+      createCopyControl(
+        'copy-batch-tsv',
+        '一覧をTSVで一括コピー（Excel貼付用）',
+        buildBatchEnrichTsv(vm, state.filter),
+        '表示中の法人マスタ名寄せ結果をタブ区切りTSVでコピー',
+      ),
+    );
+    container.appendChild(actions);
+
+    const unmatchedCount = vm.counts.not_found + vm.counts.invalid_input;
+    const filterBar = document.createElement('div');
+    filterBar.className = 'filter-bar';
+    filterBar.setAttribute('role', 'group');
+    filterBar.setAttribute('aria-label', '名寄せ判定フィルタ');
+
+    const filters: Array<{ key: BatchStatusFilter; label: string }> = [
+      { key: 'all', label: `すべて (${vm.counts.total})` },
+      { key: 'matched', label: `特定完了 (${vm.counts.matched})` },
+      { key: 'ambiguous', label: `候補複数 (${vm.counts.ambiguous})` },
+      { key: 'unmatched', label: `該当なし・不備 (${unmatchedCount})` },
+    ];
+    for (const f of filters) {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'filter-pill';
+      pill.setAttribute('aria-pressed', state.filter === f.key ? 'true' : 'false');
+      pill.textContent = f.label;
+      pill.addEventListener('click', () => {
+        state.filter = f.key;
+        renderCurrentState(false);
+      });
+      filterBar.appendChild(pill);
+    }
+    container.appendChild(filterBar);
+
+    const filteredRows = vm.items.filter((row) => {
+      if (state.filter === 'matched') return row.status === 'matched';
+      if (state.filter === 'ambiguous') return row.status === 'ambiguous';
+      if (state.filter === 'unmatched') {
+        return row.status === 'not_found' || row.status === 'invalid_input';
+      }
+      return true;
+    });
+
+    const tableWrap = document.createElement('div');
+    tableWrap.className = 'table-wrap';
+    tableWrap.tabIndex = 0;
+    tableWrap.setAttribute('role', 'region');
+    tableWrap.setAttribute('aria-labelledby', 'batch-results-heading');
+
+    const table = document.createElement('table');
+    const caption = document.createElement('caption');
+    caption.className = 'visually-hidden';
+    caption.textContent =
+      '法人マスタ一括名寄せ結果一覧。特定完了した法人名または候補を選択すると詳細カードを表示します。';
+    table.appendChild(caption);
+
+    const colTitles = [
+      'No.',
+      '入力社名・番号',
+      '判定',
+      '法人番号',
+      '公表正式商号',
+      '郵便番号・本店所在地',
+      '状態・備考',
+    ] as const;
+
+    const thead = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+    for (const colTitle of colTitles) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = colTitle;
+      headerRow.appendChild(th);
+    }
+    thead.appendChild(headerRow);
+
+    const tbody = document.createElement('tbody');
+    if (filteredRows.length === 0) {
+      const emptyTr = document.createElement('tr');
+      const emptyTd = document.createElement('td');
+      emptyTd.colSpan = colTitles.length;
+      emptyTd.className = 'empty';
+      emptyTd.textContent = '選択中のフィルタに該当する行がありません。';
+      emptyTr.appendChild(emptyTd);
+      tbody.appendChild(emptyTr);
+    }
+
+    for (const row of filteredRows) {
+      const tr = document.createElement('tr');
+      tr.className = 'result-row';
+      tr.dataset['batchIndex'] = String(row.index);
+
+      const tdNo = document.createElement('td');
+      tdNo.dataset['label'] = colTitles[0];
+      tdNo.className = 'tabular';
+      tdNo.textContent = String(row.display_number);
+
+      const tdInput = document.createElement('td');
+      tdInput.dataset['label'] = colTitles[1];
+      const inpMain = document.createElement('div');
+      inpMain.textContent = row.input_label;
+      tdInput.appendChild(inpMain);
+      if (row.input_address_hint !== null) {
+        const hintSub = document.createElement('div');
+        hintSub.className = 'en-sub';
+        hintSub.textContent = row.input_address_hint;
+        tdInput.appendChild(hintSub);
+      }
+
+      const tdStatus = document.createElement('td');
+      tdStatus.dataset['label'] = colTitles[2];
+      tdStatus.appendChild(
+        createStatusPill(
+          row.status_badge.className,
+          row.status_badge.glyph,
+          row.status_badge.label,
+        ),
+      );
+
+      const tdCorpNum = document.createElement('td');
+      tdCorpNum.dataset['label'] = colTitles[3];
+      if (row.corporation) {
+        const code = document.createElement('code');
+        code.textContent = row.corporation.corporate_number;
+        tdCorpNum.appendChild(code);
+      } else {
+        tdCorpNum.textContent = '—';
+      }
+
+      const tdOfficialName = document.createElement('td');
+      tdOfficialName.dataset['label'] = colTitles[4];
+      if (row.corporation) {
+        const c = row.corporation;
+        if (canCallServerTools()) {
+          const selectBtn = document.createElement('button');
+          selectBtn.type = 'button';
+          selectBtn.className = 'corp-select-btn';
+          selectBtn.textContent = c.name;
+          selectBtn.setAttribute(
+            'aria-label',
+            `${c.name}（法人番号 ${c.corporate_number}）の詳細を表示`,
+          );
+          selectBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            void executeDrillCorporate(
+              c.corporate_number,
+              '一括名寄せ結果に戻る',
+              `tr[data-batch-index="${row.index}"] .corp-select-btn`,
+            );
+          });
+          tdOfficialName.appendChild(selectBtn);
+        } else {
+          const span = document.createElement('span');
+          span.textContent = c.name;
+          tdOfficialName.appendChild(span);
+        }
+        if (c.en_name !== null) {
+          const enSub = document.createElement('div');
+          enSub.className = 'en-sub';
+          enSub.textContent = c.en_name;
+          tdOfficialName.appendChild(enSub);
+        }
+      } else if (row.candidates.length > 0) {
+        const candWrap = document.createElement('div');
+        candWrap.className = 'batch-candidates';
+        for (const cand of row.candidates.slice(0, 3)) {
+          const cRow = document.createElement('div');
+          if (canCallServerTools()) {
+            const cBtn = document.createElement('button');
+            cBtn.type = 'button';
+            cBtn.className = 'corp-select-btn';
+            cBtn.textContent = `${cand.name} (${cand.corporate_number})`;
+            cBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              void executeDrillCorporate(cand.corporate_number, '一括名寄せ結果に戻る');
+            });
+            cRow.appendChild(cBtn);
+          } else {
+            cRow.textContent = `${cand.name} (${cand.corporate_number})`;
+          }
+          candWrap.appendChild(cRow);
+        }
+        tdOfficialName.appendChild(candWrap);
+      } else {
+        tdOfficialName.textContent = '—';
+      }
+
+      const tdLocation = document.createElement('td');
+      tdLocation.dataset['label'] = colTitles[5];
+      if (row.corporation) {
+        const postLine = document.createElement('div');
+        postLine.className = 'tabular en-sub';
+        postLine.textContent = `〒${row.corporation.post_code_display}`;
+        const addrLine = document.createElement('div');
+        addrLine.textContent = row.corporation.location;
+        tdLocation.append(postLine, addrLine);
+      } else {
+        tdLocation.textContent = '—';
+      }
+
+      const tdNotes = document.createElement('td');
+      tdNotes.dataset['label'] = colTitles[6];
+      if (row.corporation) {
+        tdNotes.appendChild(
+          createStatusPill(
+            row.corporation.status_badge.className,
+            row.corporation.status === 'closed' ? '■' : '●',
+            row.corporation.status_badge.label,
+          ),
+        );
+      }
+      if (row.notes.length > 0) {
+        const noteDiv = document.createElement('div');
+        noteDiv.className = 'diff-notes';
+        noteDiv.textContent = row.notes.join(' ／ ');
+        tdNotes.appendChild(noteDiv);
+      }
+
+      tr.append(tdNo, tdInput, tdStatus, tdCorpNum, tdOfficialName, tdLocation, tdNotes);
+      tbody.appendChild(tr);
+    }
+
+    table.append(thead, tbody);
+    tableWrap.appendChild(table);
+    container.appendChild(tableWrap);
+
+    if (vm.address_warning !== null) {
+      const warnP = document.createElement('p');
+      warnP.className = 'address-warning';
+      const warnGlyph = document.createElement('span');
+      warnGlyph.setAttribute('aria-hidden', 'true');
+      warnGlyph.textContent = '▲ ';
+      warnP.append(warnGlyph, document.createTextNode(vm.address_warning));
+      container.appendChild(warnP);
+    }
+
+    const footer = createFooter(vm.attribution);
+    if (footer !== null) {
+      container.appendChild(footer);
+    }
+
+    return container;
+  }
+
   function buildCancelledElement(reason: string | null): HTMLElement {
     const box = document.createElement('section');
     box.className = 'empty-state';
@@ -1925,8 +2756,14 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
       case 'invoice-card':
         mainView = buildInvoiceCardElement(currentState, focusHeading);
         break;
+      case 'counterparty-card':
+        mainView = buildCounterpartyCardElement(currentState, focusHeading);
+        break;
       case 'search-results':
         mainView = buildSearchResultsElement(currentState, focusHeading);
+        break;
+      case 'batch-results':
+        mainView = buildBatchResultsElement(currentState, focusHeading);
         break;
       case 'error':
         mainView = buildErrorElement(currentState.error, focusHeading);
@@ -1956,12 +2793,7 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
   }
 
   function inferToolNameFromArgs(args: Record<string, unknown>): string {
-    if (typeof args['registration_number'] === 'string') return 'lookup_invoice_issuer';
-    if (typeof args['corporate_number'] === 'string') return 'lookup_corporate_by_number';
-    if (typeof args['name'] === 'string') return 'search_corporate_by_name';
-    return options.defaultMode === 'search-results'
-      ? 'search_corporate_by_name'
-      : 'lookup_corporate_by_number';
+    return inferUiToolNameFromArgs(args, options.defaultMode);
   }
 
   function handleIncomingToolResult(params: {
@@ -1990,6 +2822,47 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     }
 
     const sc = (params.structuredContent ?? {}) as Record<string, unknown>;
+
+    // Phase 2 新ツール出力を defaultMode === 'search-results' 分岐より前に判定する
+    if (isVerifyCounterpartyOutput(sc)) {
+      const vcOut = sc as VerifyCounterpartyUiOutput;
+      // サーバー側で個人事業者の氏名・住所が null にマスクされた場合に toolinput 由来の未マスク値を残さないよう常に同期する
+      const restored = buildVerifyCounterpartyArgs(vcOut.input);
+      lastToolCall =
+        restored !== null
+          ? {
+              name: 'verify_counterparty',
+              arguments: restored,
+            }
+          : null;
+      currentState = {
+        kind: 'counterparty-card',
+        output: vcOut,
+      };
+      renderCurrentState(false);
+      return;
+    }
+
+    if (isBatchEnrichOutput(sc)) {
+      const batchOut = sc as BatchEnrichUiOutput;
+      if (matchedInput === null) {
+        const restored = buildBatchEnrichArgsFromOutput(batchOut);
+        if (restored !== null) {
+          lastToolCall = {
+            name: 'enrich_corporate_batch',
+            arguments: restored,
+          };
+        }
+      }
+      currentState = {
+        kind: 'batch-results',
+        output: batchOut,
+        filter: 'all',
+      };
+      renderCurrentState(false);
+      return;
+    }
+
     if (isInvoiceOutput(sc)) {
       const refDate =
         typeof matchedInput?.arguments['reference_date'] === 'string' &&
@@ -2057,7 +2930,17 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
   app.addEventListener('toolinputpartial', (params) => {
     if (hasReceivedResult) return;
     const args = params.arguments ?? {};
-    if (typeof args['registration_number'] === 'string') {
+    const inferred = inferToolNameFromArgs(args);
+    if (inferred === 'enrich_corporate_batch') {
+      const count = Array.isArray(args['items']) ? args['items'].length : 0;
+      renderLoadingSkeleton(
+        count > 0
+          ? `企業リスト（${count}件）を一括名寄せ準備中...`
+          : '企業リストを一括名寄せ準備中...',
+      );
+    } else if (inferred === 'verify_counterparty') {
+      renderLoadingSkeleton('取引先情報（法人・インボイス公表データ）を突合準備中...');
+    } else if (typeof args['registration_number'] === 'string') {
       const refDate =
         typeof args['reference_date'] === 'string' && args['reference_date'].trim() !== ''
           ? `（基準日: ${args['reference_date'].trim()}）`
@@ -2082,7 +2965,11 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     lastToolCall = { name: toolName, arguments: args };
     pendingToolInput = lastToolCall;
 
-    if (typeof args['name'] === 'string' && args['name'].trim() !== '') {
+    if (
+      toolName === 'search_corporate_by_name' &&
+      typeof args['name'] === 'string' &&
+      args['name'].trim() !== ''
+    ) {
       pendingSearchContext = {
         name: args['name'],
         prefecture: typeof args['prefecture'] === 'string' ? args['prefecture'] : undefined,
@@ -2093,7 +2980,16 @@ export async function bootstrapMcpUiApp(options: McpUiBootstrapOptions): Promise
     }
 
     if (!hasReceivedResult) {
-      if (typeof args['registration_number'] === 'string') {
+      if (toolName === 'enrich_corporate_batch') {
+        const count = Array.isArray(args['items']) ? args['items'].length : 0;
+        renderLoadingSkeleton(
+          count > 0
+            ? `企業リスト（${count}社）の法人マスタ情報を一括補完しています...`
+            : '法人マスタ情報を一括補完しています...',
+        );
+      } else if (toolName === 'verify_counterparty') {
+        renderLoadingSkeleton('取引先の法人番号・インボイス公表データを総合突合しています...');
+      } else if (typeof args['registration_number'] === 'string') {
         renderLoadingSkeleton(
           `登録番号 ${args['registration_number']} の公表情報を取得しています...`,
         );

@@ -47,7 +47,7 @@ const UI_RESOURCES = [
       new URL('../../dist/ui/corporate-card/mcp-app.html', import.meta.url),
     ),
     description:
-      '法人番号照会および適格請求書発行事業者照会の結果を単一カードとして表示する UI Resource',
+      '法人番号照会・適格請求書発行事業者照会・取引先1ショット総合突合（verify_counterparty）の結果を表示する UI Resource',
   },
   {
     name: 'Search Results UI',
@@ -56,7 +56,8 @@ const UI_RESOURCES = [
     legacyDistPath: fileURLToPath(
       new URL('../../dist/ui/search-results/mcp-app.html', import.meta.url),
     ),
-    description: '法人名検索結果を一覧表として表示する UI Resource',
+    description:
+      '法人名検索結果および法人マスタ一括名寄せ結果（enrich_corporate_batch・TSV出力対応）を一覧表として表示する UI Resource',
   },
 ] as const;
 

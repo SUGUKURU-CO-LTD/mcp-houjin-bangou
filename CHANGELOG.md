@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-03
+
+### Added
+
+- **単一取引先の1ショット総合突合ツール `verify_counterparty` ＋ 監査カード UI（`ui://corporate-card/mcp-app.html`）**:
+  - 請求書・契約書記載の社名・所在地・法人番号（13桁）・インボイス登録番号（`T`+13桁）・取引基準日（`reference_date`）を1件受け取り、75字種旧字体・前後株・略称・全銀協カナ・登録英語商号、街区符号前の漢数字（`一丁目二番三十二号` 等）・郵便番号・住居表示変更フラグ（`hihyoji=1`）、法人の存続／閉鎖／承継先および合併消滅旧法人（`predecessor_corporation`）、基準日時点のインボイス登録有効性を決定論的に一括判定。
+  - MCP Apps UI では差異ハイライト比較テーブル・稟議貼付用 TSV ワンクリックコピー・基準日変更再突合・法人基本カードへの相互遷移に対応。
+- **法人マスタ限定バッチ名寄せツール `enrich_corporate_batch`（最大20社）＋ 一括結果 / TSV 出力 UI（`ui://search-results/mcp-app.html`）**:
+  - 法人番号公表データ（法人のみ）に限定し、最大20社の社名（略称・旧字体・全銀カナ・英語商号対応）または13桁法人番号を一括照合（ホスト版 DB モードは Stage 1 B-tree `WHERE name IN (...)` 一括解決＋未解決分の Stage 2 トライグラム検索、ローカル Web-API モードは `/4/num` 10件チャンク＋`mode='2'` 部分一致・1 RPS レート制限・中断シグナル保護に対応）。
+  - MCP Apps UI では判定ステータス別フィルタリングと Excel / ERP 貼付用 1クリック TSV エクスポートに対応。
+
+### Security & Compliance
+
+- **個人事業者 PII 保護・一括 T番号照会禁止の徹底**:
+  - `verify_counterparty` において個人事業者（`kind === '1'`）または人格区分不明事業者の場合は法人検索・商号/住所比較を一切行わず出力の入力エコー（`input.name` / `input.address`）も `null` にマスクし、非法人番号形式の登録番号で法人格キーワードを含まない入力は外部 Web-API 送信および部分一致検索を抑止。
+  - `enrich_corporate_batch` ではインボイス登録番号（`T`+13桁）の混入を個別 `invalid_input` として拒否し、全7ツールでクエリ入力値のアプリログ非記録を維持。
+
 ## [1.2.0] - 2026-12-02
 
 ### Added

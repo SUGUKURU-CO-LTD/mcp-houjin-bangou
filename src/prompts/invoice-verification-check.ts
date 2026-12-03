@@ -97,6 +97,7 @@ export function registerInvoiceVerificationCheckPrompt(
 登録番号: ${tNumber}${dateLine}${issuerLine}
 
 【実行手順】
+0. 1回の呼び出しで総合突合する場合は verify_counterparty ツールに registration_number="${tNumber}"${parsed.transaction_date ? `、reference_date="${parsed.transaction_date}"` : ''}${parsed.issuer_name ? `、name="${parsed.issuer_name}"` : ''} を渡して一括照合できます（個別ツールを順に分けて確認する場合は以下の手順 1〜3 を実行してください）。
 1. lookup_invoice_issuer ツールに registration_number="${tNumber}"${parsed.transaction_date ? ` および reference_date="${parsed.transaction_date}"` : ''} を渡して1件照会し、公表データ上の登録状態（status）、事業者区分（business_type）、国内外区分（country ※法人・人格のない社団等の場合のみ）、登録期間履歴（periods）、登録・取消・失効年月日、基準日時点の有効性（was_registered_on_reference_date）を確認する（※ローカル web-api モードで DATA_UNAVAILABLE が返った場合は、ホスト版または DATA_SOURCE=db が必要である旨を案内し、手順2以降の法人照会のみ実施する）
 2. 事業者区分が法人（corporation）の場合（または validate_corporate_number で 13桁番号 "${digits13}" の検査用数字が一致し法人である可能性がある場合）、lookup_corporate_by_number ツールに corporate_number="${digits13}" を渡して照会し、法人の状態（active / closed）、指定年月日（assignment_date）、直近の変更年月日・公表処理区分（change_date / process_label）、閉鎖年月日・閉鎖事由、承継先法人番号（successor_corporate_number）、所在地注記フラグ（address_may_be_outdated）を確認する（承継先法人番号がある場合は承継先も1件照会して社名変更・合併承継の事実を補足する）
 3. 発行元法人名が指定されており、かつ事業者区分が個人事業者（individual）でない場合は、normalize_company_name ツールで表記ゆれを正規化し、公表名称（corporate_name / name / en_name）との一致・表記差・旧社名の可能性を確認する

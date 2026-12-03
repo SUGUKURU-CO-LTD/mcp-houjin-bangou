@@ -1,7 +1,7 @@
 {
   "name": "houjin-bangou",
   "displayName": "法人番号・インボイス照会 | Japan Corporate & Invoice Check (SUGUKURU)",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "国税庁公表データから日本の法人番号・適格請求書発行事業者（インボイス / T番号）を照会・検証するMCPアプリ（提供：スグクル株式会社）。Japan Corporate Number (houjin-bangou) & Qualified Invoice verification for KYB and accounting.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

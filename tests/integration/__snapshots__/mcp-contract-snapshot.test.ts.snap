@@ -641,6 +641,1312 @@ exports[`MCP Contract Snapshot Tests (SLA2-328) > tools/list snapshots and invar
       "title": "Look up Registered Invoice Issuer by T-number",
     },
     {
+      "_meta": {
+        "openai/outputTemplate": "ui://corporate-card/mcp-app.html",
+        "ui": {
+          "resourceUri": "ui://corporate-card/mcp-app.html",
+          "visibility": [
+            "model",
+            "app",
+          ],
+        },
+        "ui/resourceUri": "ui://corporate-card/mcp-app.html",
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true,
+        "title": "Verify Counterparty Corporate & Invoice Record",
+      },
+      "description": "受領した請求書・見積書・契約書に記載された取引先1件の情報（商号・所在地・法人番号・適格請求書登録番号T+13桁・取引基準日）を受け取り、国税庁公表データ上の正式商号（75字種旧字体・前後株・全銀カナ・英語商号対応）・本店所在地（丁目番地漢数字正規化・hihyoji注記対応）・法人の存続/閉鎖/合併承継関係・基準日時点のT番号登録有効性を1ショットで突合し、客観的な差異一覧を返します。個人事業者の氏名・住所・国内外区分は保持・返却せず、仕入税額控除の可否等の税務判断は行いません（1件ずつの確認専用）。 / One-shot KYB & AP counterparty verification for a single vendor: cross-checks company name (kanji variants, prefix/suffix kabu, Zengin kana, English name), Japanese address, active/closed status, merger predecessor/successor lineage, and JCT T-number validity on reference_date using public NTA data (sole-proprietor PII masked; objective facts only, no tax advice).",
+      "execution": {
+        "taskSupport": "forbidden",
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Counterparty address on the invoice or contract (optional postal code prefix allowed, e.g., '〒899-4332 鹿児島県霧島市国分中央1-2-32'). Do not input private residential addresses.",
+            "maxLength": 300,
+            "type": "string",
+          },
+          "corporate_number": {
+            "description": "Optional 13-digit Japanese national corporate number (e.g., '9340001026142')",
+            "maxLength": 30,
+            "type": "string",
+          },
+          "name": {
+            "description": "Counterparty corporate name on the invoice or contract (e.g., '（株）スグクル', 'ｶ)ｽｸﾞｸﾙ', 'SUGUKURU CO., LTD.'). Do not input personal names.",
+            "maxLength": 300,
+            "type": "string",
+          },
+          "reference_date": {
+            "description": "Optional transaction/invoice reference date in 'YYYY-MM-DD' format to verify JCT registration period validity",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+            "type": "string",
+          },
+          "registration_number": {
+            "description": "Optional Qualified Invoice Issuer registration number ('T' followed by 13 digits, e.g., 'T9340001026142')",
+            "maxLength": 30,
+            "type": "string",
+          },
+        },
+        "type": "object",
+      },
+      "name": "verify_counterparty",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "address_match": {
+            "additionalProperties": false,
+            "description": "Deterministic comparison result for address",
+            "properties": {
+              "differences": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "input_value": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "official_value": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "status": {
+                "enum": [
+                  "exact",
+                  "normalized_match",
+                  "partial_match",
+                  "predecessor_match",
+                  "mismatch",
+                  "not_provided",
+                  "not_applicable",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "status",
+              "input_value",
+              "official_value",
+              "differences",
+            ],
+            "type": "object",
+          },
+          "attribution": {
+            "description": "Required NTA attribution notice(s)",
+            "type": "string",
+          },
+          "candidates": {
+            "description": "Candidate corporate records (up to 5) when corporate_resolution is ambiguous",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "address_may_be_outdated": {
+                  "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                  "type": "boolean",
+                },
+                "corporate_number": {
+                  "description": "13-digit Japanese national corporate number",
+                  "type": "string",
+                },
+                "en_name": {
+                  "description": "Registered English corporate name if published; null otherwise",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "legal_type": {
+                  "description": "Corporate kind label in Japanese",
+                  "type": "string",
+                },
+                "location": {
+                  "description": "Published head office location",
+                  "type": "string",
+                },
+                "name": {
+                  "description": "Official published corporate name",
+                  "type": "string",
+                },
+                "status": {
+                  "description": "Registration status ('active' or 'closed')",
+                  "enum": [
+                    "active",
+                    "closed",
+                  ],
+                  "type": "string",
+                },
+                "update_date": {
+                  "description": "Last record update date (YYYY-MM-DD)",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "corporate_number",
+                "name",
+                "legal_type",
+                "location",
+                "update_date",
+                "status",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "corporate_data_as_of": {
+            "description": "Dataset snapshot date for corporate records (YYYY-MM-DD) if queried",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "corporate_resolution": {
+            "description": "Resolution outcome against NTA corporate number dataset",
+            "enum": [
+              "resolved",
+              "ambiguous",
+              "not_found",
+              "not_applicable",
+            ],
+            "type": "string",
+          },
+          "corporation": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "address_may_be_outdated": {
+                    "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                    "type": "boolean",
+                  },
+                  "assignment_date": {
+                    "description": "Corporate number assignment date (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "change_date": {
+                    "description": "Date of the latest recorded change event (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_cause": {
+                    "description": "Reason for closure as published (e.g., liquidation, merger); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_date": {
+                    "description": "Date of closure (YYYY-MM-DD); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "corporate_number": {
+                    "description": "13-digit Japanese national corporate number",
+                    "type": "string",
+                  },
+                  "en_address": {
+                    "description": "Registered English head office address if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "en_name": {
+                    "description": "Registered English corporate name if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "legal_type": {
+                    "description": "Corporate kind label in Japanese (e.g., 株式会社, 合同会社)",
+                    "type": "string",
+                  },
+                  "location": {
+                    "description": "Published head office location (本店又は主たる事務所の所在地)",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Official published corporate name (商号又は名称)",
+                    "type": "string",
+                  },
+                  "name_kana": {
+                    "description": "Furigana reading in katakana if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "post_code": {
+                    "description": "7-digit postal code without hyphen; null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_code": {
+                    "description": "NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_label": {
+                    "description": "Japanese label for process_code (e.g., 新規, 商号又は名称の変更)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "status": {
+                    "description": "Registration status ('active' or 'closed')",
+                    "enum": [
+                      "active",
+                      "closed",
+                    ],
+                    "type": "string",
+                  },
+                  "successor_corporate_number": {
+                    "description": "13-digit corporate number of the succeeding corporation (e.g., after merger); null if none",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "update_date": {
+                    "description": "Last record update date (YYYY-MM-DD)",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "corporate_number",
+                  "name",
+                  "name_kana",
+                  "en_name",
+                  "en_address",
+                  "legal_type",
+                  "location",
+                  "post_code",
+                  "assignment_date",
+                  "update_date",
+                  "change_date",
+                  "process_code",
+                  "process_label",
+                  "status",
+                  "close_date",
+                  "close_cause",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+            "description": "Resolved published corporate record when corporate_resolution is resolved",
+          },
+          "data_as_of": {
+            "description": "Primary dataset snapshot date (YYYY-MM-DD); null if unavailable (e.g., Web-API 404)",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "findings": {
+            "description": "Objective factual observations and differences detected during verification",
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "input": {
+            "additionalProperties": false,
+            "description": "Normalized input echo for UI re-verification; name and address are masked to null for sole proprietors",
+            "properties": {
+              "address": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "corporate_number": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "reference_date": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "registration_number": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+            },
+            "required": [
+              "name",
+              "address",
+              "corporate_number",
+              "registration_number",
+              "reference_date",
+            ],
+            "type": "object",
+          },
+          "invoice": {
+            "additionalProperties": false,
+            "description": "Qualified Invoice Issuer verification result (single-record lookup)",
+            "properties": {
+              "business_type": {
+                "enum": [
+                  "corporation",
+                  "individual",
+                  "other",
+                  "unknown",
+                ],
+                "type": "string",
+              },
+              "cancellation_date": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "corporate_name": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "country": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "domestic",
+                      "specified_foreign",
+                      "other_foreign",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "expiration_date": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "lookup_source": {
+                "enum": [
+                  "explicit",
+                  "derived_from_corporate_number",
+                  "unavailable_in_web_api",
+                  "not_performed",
+                ],
+                "type": "string",
+              },
+              "periods": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cancellation_date": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "expiration_date": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "registration_date": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "registration_date",
+                    "cancellation_date",
+                    "expiration_date",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "queried_registration_number": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "registration_date": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "status": {
+                "enum": [
+                  "registered",
+                  "cancelled",
+                  "expired",
+                  "not_found",
+                  "unavailable",
+                ],
+                "type": "string",
+              },
+              "was_registered_on_reference_date": {
+                "type": [
+                  "boolean",
+                  "null",
+                ],
+              },
+            },
+            "required": [
+              "lookup_source",
+              "queried_registration_number",
+              "status",
+              "business_type",
+              "country",
+              "registration_date",
+              "cancellation_date",
+              "expiration_date",
+              "periods",
+              "corporate_name",
+              "location",
+              "was_registered_on_reference_date",
+            ],
+            "type": "object",
+          },
+          "invoice_data_as_of": {
+            "description": "Dataset snapshot date for invoice issuer records (YYYY-MM-DD) if queried",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "name_match": {
+            "additionalProperties": false,
+            "description": "Deterministic comparison result for company name",
+            "properties": {
+              "differences": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "input_value": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "official_value": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "status": {
+                "enum": [
+                  "exact",
+                  "normalized_match",
+                  "partial_match",
+                  "predecessor_match",
+                  "mismatch",
+                  "not_provided",
+                  "not_applicable",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "status",
+              "input_value",
+              "official_value",
+              "differences",
+            ],
+            "type": "object",
+          },
+          "overall_status": {
+            "description": "Deterministic factual verification summary across corporate and invoice records",
+            "enum": [
+              "verified",
+              "attention_required",
+              "discrepancy_detected",
+              "ambiguous",
+              "not_found",
+            ],
+            "type": "string",
+          },
+          "predecessor_corporation": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "address_may_be_outdated": {
+                    "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                    "type": "boolean",
+                  },
+                  "assignment_date": {
+                    "description": "Corporate number assignment date (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "change_date": {
+                    "description": "Date of the latest recorded change event (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_cause": {
+                    "description": "Reason for closure as published (e.g., liquidation, merger); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_date": {
+                    "description": "Date of closure (YYYY-MM-DD); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "corporate_number": {
+                    "description": "13-digit Japanese national corporate number",
+                    "type": "string",
+                  },
+                  "en_address": {
+                    "description": "Registered English head office address if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "en_name": {
+                    "description": "Registered English corporate name if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "legal_type": {
+                    "description": "Corporate kind label in Japanese (e.g., 株式会社, 合同会社)",
+                    "type": "string",
+                  },
+                  "location": {
+                    "description": "Published head office location (本店又は主たる事務所の所在地)",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Official published corporate name (商号又は名称)",
+                    "type": "string",
+                  },
+                  "name_kana": {
+                    "description": "Furigana reading in katakana if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "post_code": {
+                    "description": "7-digit postal code without hyphen; null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_code": {
+                    "description": "NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_label": {
+                    "description": "Japanese label for process_code (e.g., 新規, 商号又は名称の変更)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "status": {
+                    "description": "Registration status ('active' or 'closed')",
+                    "enum": [
+                      "active",
+                      "closed",
+                    ],
+                    "type": "string",
+                  },
+                  "successor_corporate_number": {
+                    "description": "13-digit corporate number of the succeeding corporation (e.g., after merger); null if none",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "update_date": {
+                    "description": "Last record update date (YYYY-MM-DD)",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "corporate_number",
+                  "name",
+                  "name_kana",
+                  "en_name",
+                  "en_address",
+                  "legal_type",
+                  "location",
+                  "post_code",
+                  "assignment_date",
+                  "update_date",
+                  "change_date",
+                  "process_code",
+                  "process_label",
+                  "status",
+                  "close_date",
+                  "close_cause",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+            "description": "Published record of a merged/closed predecessor corporation when input.name matched a former entity succeeded by the resolved corporation",
+          },
+          "reference_date_after_data_as_of": {
+            "description": "True if reference_date is later than invoice_data_as_of (post-snapshot cancellations/expirations not yet reflected)",
+            "type": "boolean",
+          },
+          "successor_corporation": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "address_may_be_outdated": {
+                    "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                    "type": "boolean",
+                  },
+                  "assignment_date": {
+                    "description": "Corporate number assignment date (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "change_date": {
+                    "description": "Date of the latest recorded change event (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_cause": {
+                    "description": "Reason for closure as published (e.g., liquidation, merger); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_date": {
+                    "description": "Date of closure (YYYY-MM-DD); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "corporate_number": {
+                    "description": "13-digit Japanese national corporate number",
+                    "type": "string",
+                  },
+                  "en_address": {
+                    "description": "Registered English head office address if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "en_name": {
+                    "description": "Registered English corporate name if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "legal_type": {
+                    "description": "Corporate kind label in Japanese (e.g., 株式会社, 合同会社)",
+                    "type": "string",
+                  },
+                  "location": {
+                    "description": "Published head office location (本店又は主たる事務所の所在地)",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Official published corporate name (商号又は名称)",
+                    "type": "string",
+                  },
+                  "name_kana": {
+                    "description": "Furigana reading in katakana if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "post_code": {
+                    "description": "7-digit postal code without hyphen; null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_code": {
+                    "description": "NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_label": {
+                    "description": "Japanese label for process_code (e.g., 新規, 商号又は名称の変更)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "status": {
+                    "description": "Registration status ('active' or 'closed')",
+                    "enum": [
+                      "active",
+                      "closed",
+                    ],
+                    "type": "string",
+                  },
+                  "successor_corporate_number": {
+                    "description": "13-digit corporate number of the succeeding corporation (e.g., after merger); null if none",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "update_date": {
+                    "description": "Last record update date (YYYY-MM-DD)",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "corporate_number",
+                  "name",
+                  "name_kana",
+                  "en_name",
+                  "en_address",
+                  "legal_type",
+                  "location",
+                  "post_code",
+                  "assignment_date",
+                  "update_date",
+                  "change_date",
+                  "process_code",
+                  "process_label",
+                  "status",
+                  "close_date",
+                  "close_cause",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+            "description": "Published record of the succeeding corporation when the resolved corporation is closed with a successor_corporate_number",
+          },
+          "tax_disclaimer": {
+            "description": "Notice that this tool provides public facts only and no tax judgment",
+            "type": "string",
+          },
+        },
+        "required": [
+          "overall_status",
+          "corporate_resolution",
+          "input",
+          "corporation",
+          "successor_corporation",
+          "predecessor_corporation",
+          "candidates",
+          "invoice",
+          "name_match",
+          "address_match",
+          "findings",
+          "reference_date_after_data_as_of",
+          "corporate_data_as_of",
+          "invoice_data_as_of",
+          "data_as_of",
+          "attribution",
+          "tax_disclaimer",
+        ],
+        "type": "object",
+      },
+      "title": "Verify Counterparty Corporate & Invoice Record",
+    },
+    {
+      "_meta": {
+        "openai/outputTemplate": "ui://search-results/mcp-app.html",
+        "ui": {
+          "resourceUri": "ui://search-results/mcp-app.html",
+          "visibility": [
+            "model",
+            "app",
+          ],
+        },
+        "ui/resourceUri": "ui://search-results/mcp-app.html",
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true,
+        "title": "Enrich Corporate Master Batch (Max 20 Corporations)",
+      },
+      "description": "法人マスタの名寄せ・属性補完向けに、最大20社までの企業名（略称・旧字体・全銀カナ・登録英語商号対応）または13桁法人番号を一括照合し、正式商号・フリガナ・英語表記・郵便番号・本店所在地・法人種別・指定年月日・存続/閉鎖/承継先法人番号を返します（※法人番号公表データ専用であり、個人情報を含むインボイス登録番号T+13桁の一括照会は行いません）。対話型UIでは1クリックTSVコピーに対応しています。 / Batch corporate master deduplication & enrichment for up to 20 corporations using public NTA Corporate Number data only (no bulk JCT T-number lookups), with 2-stage exact+trigram matching and 1-click TSV export.",
+      "execution": {
+        "taskSupport": "forbidden",
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "address_hint": {
+                  "description": "Optional head-office prefecture/city/address hint (e.g., '鹿児島県霧島市') to disambiguate homonymous corporations",
+                  "maxLength": 300,
+                  "type": "string",
+                },
+                "corporate_number": {
+                  "description": "Optional known 13-digit corporate number to verify/enrich directly",
+                  "maxLength": 30,
+                  "type": "string",
+                },
+                "name": {
+                  "description": "Company name to match/enrich (kanji, kana, Zengin kana like 'ｶ)ｽｸﾞｸﾙ', or registered English name). Do not input personal names or T-numbers.",
+                  "maxLength": 200,
+                  "type": "string",
+                },
+                "prefecture": {
+                  "description": "Optional 2-digit prefecture code ('01'-'47')",
+                  "pattern": "^(0[1-9]|[1-3][0-9]|4[0-7])$",
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array",
+          },
+        },
+        "required": [
+          "items",
+        ],
+        "type": "object",
+      },
+      "name": "enrich_corporate_batch",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "attribution": {
+            "description": "Attribution text required by NTA terms of service",
+            "type": "string",
+          },
+          "data_as_of": {
+            "description": "Date of the public corporate dataset (YYYY-MM-DD); null if unavailable",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "items": {
+            "description": "Ordered batch enrichment results",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "candidates": {
+                  "description": "Up to 5 candidate corporations when status is ambiguous",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address_may_be_outdated": {
+                        "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                        "type": "boolean",
+                      },
+                      "corporate_number": {
+                        "description": "13-digit Japanese national corporate number",
+                        "type": "string",
+                      },
+                      "en_name": {
+                        "description": "Registered English corporate name if published; null otherwise",
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                      "legal_type": {
+                        "description": "Corporate kind label in Japanese",
+                        "type": "string",
+                      },
+                      "location": {
+                        "description": "Published head office location",
+                        "type": "string",
+                      },
+                      "name": {
+                        "description": "Official published corporate name",
+                        "type": "string",
+                      },
+                      "status": {
+                        "description": "Registration status ('active' or 'closed')",
+                        "enum": [
+                          "active",
+                          "closed",
+                        ],
+                        "type": "string",
+                      },
+                      "update_date": {
+                        "description": "Last record update date (YYYY-MM-DD)",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "corporate_number",
+                      "name",
+                      "legal_type",
+                      "location",
+                      "update_date",
+                      "status",
+                    ],
+                    "type": "object",
+                  },
+                  "type": "array",
+                },
+                "corporation": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "address_may_be_outdated": {
+                          "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                          "type": "boolean",
+                        },
+                        "assignment_date": {
+                          "description": "Corporate number assignment date (YYYY-MM-DD); null if absent",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "change_date": {
+                          "description": "Date of the latest recorded change event (YYYY-MM-DD); null if absent",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "close_cause": {
+                          "description": "Reason for closure as published (e.g., liquidation, merger); null if active",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "close_date": {
+                          "description": "Date of closure (YYYY-MM-DD); null if active",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "corporate_number": {
+                          "description": "13-digit Japanese national corporate number",
+                          "type": "string",
+                        },
+                        "en_address": {
+                          "description": "Registered English head office address if published; null otherwise",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "en_name": {
+                          "description": "Registered English corporate name if published; null otherwise",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "legal_type": {
+                          "description": "Corporate kind label in Japanese (e.g., 株式会社, 合同会社)",
+                          "type": "string",
+                        },
+                        "location": {
+                          "description": "Published head office location (本店又は主たる事務所の所在地)",
+                          "type": "string",
+                        },
+                        "name": {
+                          "description": "Official published corporate name (商号又は名称)",
+                          "type": "string",
+                        },
+                        "name_kana": {
+                          "description": "Furigana reading in katakana if published; null otherwise",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "post_code": {
+                          "description": "7-digit postal code without hyphen; null if absent",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "process_code": {
+                          "description": "NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "process_label": {
+                          "description": "Japanese label for process_code (e.g., 新規, 商号又は名称の変更)",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "status": {
+                          "description": "Registration status ('active' or 'closed')",
+                          "enum": [
+                            "active",
+                            "closed",
+                          ],
+                          "type": "string",
+                        },
+                        "successor_corporate_number": {
+                          "description": "13-digit corporate number of the succeeding corporation (e.g., after merger); null if none",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "update_date": {
+                          "description": "Last record update date (YYYY-MM-DD)",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "corporate_number",
+                        "name",
+                        "name_kana",
+                        "en_name",
+                        "en_address",
+                        "legal_type",
+                        "location",
+                        "post_code",
+                        "assignment_date",
+                        "update_date",
+                        "change_date",
+                        "process_code",
+                        "process_label",
+                        "status",
+                        "close_date",
+                        "close_cause",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                  "description": "Enriched published corporate master record when status is matched; null otherwise",
+                },
+                "index": {
+                  "description": "0-based index corresponding to input items array",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "address_hint": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "corporate_number": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "prefecture": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                  },
+                  "required": [
+                    "name",
+                    "corporate_number",
+                    "prefecture",
+                    "address_hint",
+                  ],
+                  "type": "object",
+                },
+                "match_confidence": {
+                  "description": "Confidence tier of the match",
+                  "enum": [
+                    "exact",
+                    "normalized",
+                    "core_or_address",
+                    "none",
+                  ],
+                  "type": "string",
+                },
+                "notes": {
+                  "description": "Objective normalization notes, closure/successor notes, or input validation errors",
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+                "status": {
+                  "description": "Resolution status for this item",
+                  "enum": [
+                    "matched",
+                    "ambiguous",
+                    "not_found",
+                    "invalid_input",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "index",
+                "input",
+                "status",
+                "match_confidence",
+                "corporation",
+                "candidates",
+                "notes",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "summary_counts": {
+            "additionalProperties": false,
+            "description": "Count breakdown by resolution status",
+            "properties": {
+              "ambiguous": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "invalid_input": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "matched": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "not_found": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "total": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+            },
+            "required": [
+              "total",
+              "matched",
+              "ambiguous",
+              "not_found",
+              "invalid_input",
+            ],
+            "type": "object",
+          },
+        },
+        "required": [
+          "items",
+          "summary_counts",
+          "data_as_of",
+          "attribution",
+        ],
+        "type": "object",
+      },
+      "title": "Enrich Corporate Master Batch (Max 20 Corporations)",
+    },
+    {
       "_meta": undefined,
       "annotations": {
         "destructiveHint": false,
@@ -1308,6 +2614,1312 @@ exports[`MCP Contract Snapshot Tests (SLA2-328) > tools/list snapshots and invar
         "type": "object",
       },
       "title": "Look up Registered Invoice Issuer by T-number",
+    },
+    {
+      "_meta": {
+        "openai/outputTemplate": "ui://corporate-card/mcp-app.html",
+        "ui": {
+          "resourceUri": "ui://corporate-card/mcp-app.html",
+          "visibility": [
+            "model",
+            "app",
+          ],
+        },
+        "ui/resourceUri": "ui://corporate-card/mcp-app.html",
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true,
+        "title": "Verify Counterparty Corporate & Invoice Record",
+      },
+      "description": "受領した請求書・見積書・契約書に記載された取引先1件の情報（商号・所在地・法人番号・適格請求書登録番号T+13桁・取引基準日）を受け取り、国税庁公表データ上の正式商号（75字種旧字体・前後株・全銀カナ・英語商号対応）・本店所在地（丁目番地漢数字正規化・hihyoji注記対応）・法人の存続/閉鎖/合併承継関係・基準日時点のT番号登録有効性を1ショットで突合し、客観的な差異一覧を返します。個人事業者の氏名・住所・国内外区分は保持・返却せず、仕入税額控除の可否等の税務判断は行いません（1件ずつの確認専用）。 / One-shot KYB & AP counterparty verification for a single vendor: cross-checks company name (kanji variants, prefix/suffix kabu, Zengin kana, English name), Japanese address, active/closed status, merger predecessor/successor lineage, and JCT T-number validity on reference_date using public NTA data (sole-proprietor PII masked; objective facts only, no tax advice).",
+      "execution": {
+        "taskSupport": "forbidden",
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Counterparty address on the invoice or contract (optional postal code prefix allowed, e.g., '〒899-4332 鹿児島県霧島市国分中央1-2-32'). Do not input private residential addresses.",
+            "maxLength": 300,
+            "type": "string",
+          },
+          "corporate_number": {
+            "description": "Optional 13-digit Japanese national corporate number (e.g., '9340001026142')",
+            "maxLength": 30,
+            "type": "string",
+          },
+          "name": {
+            "description": "Counterparty corporate name on the invoice or contract (e.g., '（株）スグクル', 'ｶ)ｽｸﾞｸﾙ', 'SUGUKURU CO., LTD.'). Do not input personal names.",
+            "maxLength": 300,
+            "type": "string",
+          },
+          "reference_date": {
+            "description": "Optional transaction/invoice reference date in 'YYYY-MM-DD' format to verify JCT registration period validity",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+            "type": "string",
+          },
+          "registration_number": {
+            "description": "Optional Qualified Invoice Issuer registration number ('T' followed by 13 digits, e.g., 'T9340001026142')",
+            "maxLength": 30,
+            "type": "string",
+          },
+        },
+        "type": "object",
+      },
+      "name": "verify_counterparty",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "address_match": {
+            "additionalProperties": false,
+            "description": "Deterministic comparison result for address",
+            "properties": {
+              "differences": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "input_value": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "official_value": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "status": {
+                "enum": [
+                  "exact",
+                  "normalized_match",
+                  "partial_match",
+                  "predecessor_match",
+                  "mismatch",
+                  "not_provided",
+                  "not_applicable",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "status",
+              "input_value",
+              "official_value",
+              "differences",
+            ],
+            "type": "object",
+          },
+          "attribution": {
+            "description": "Required NTA attribution notice(s)",
+            "type": "string",
+          },
+          "candidates": {
+            "description": "Candidate corporate records (up to 5) when corporate_resolution is ambiguous",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "address_may_be_outdated": {
+                  "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                  "type": "boolean",
+                },
+                "corporate_number": {
+                  "description": "13-digit Japanese national corporate number",
+                  "type": "string",
+                },
+                "en_name": {
+                  "description": "Registered English corporate name if published; null otherwise",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "legal_type": {
+                  "description": "Corporate kind label in Japanese",
+                  "type": "string",
+                },
+                "location": {
+                  "description": "Published head office location",
+                  "type": "string",
+                },
+                "name": {
+                  "description": "Official published corporate name",
+                  "type": "string",
+                },
+                "status": {
+                  "description": "Registration status ('active' or 'closed')",
+                  "enum": [
+                    "active",
+                    "closed",
+                  ],
+                  "type": "string",
+                },
+                "update_date": {
+                  "description": "Last record update date (YYYY-MM-DD)",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "corporate_number",
+                "name",
+                "legal_type",
+                "location",
+                "update_date",
+                "status",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "corporate_data_as_of": {
+            "description": "Dataset snapshot date for corporate records (YYYY-MM-DD) if queried",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "corporate_resolution": {
+            "description": "Resolution outcome against NTA corporate number dataset",
+            "enum": [
+              "resolved",
+              "ambiguous",
+              "not_found",
+              "not_applicable",
+            ],
+            "type": "string",
+          },
+          "corporation": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "address_may_be_outdated": {
+                    "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                    "type": "boolean",
+                  },
+                  "assignment_date": {
+                    "description": "Corporate number assignment date (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "change_date": {
+                    "description": "Date of the latest recorded change event (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_cause": {
+                    "description": "Reason for closure as published (e.g., liquidation, merger); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_date": {
+                    "description": "Date of closure (YYYY-MM-DD); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "corporate_number": {
+                    "description": "13-digit Japanese national corporate number",
+                    "type": "string",
+                  },
+                  "en_address": {
+                    "description": "Registered English head office address if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "en_name": {
+                    "description": "Registered English corporate name if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "legal_type": {
+                    "description": "Corporate kind label in Japanese (e.g., 株式会社, 合同会社)",
+                    "type": "string",
+                  },
+                  "location": {
+                    "description": "Published head office location (本店又は主たる事務所の所在地)",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Official published corporate name (商号又は名称)",
+                    "type": "string",
+                  },
+                  "name_kana": {
+                    "description": "Furigana reading in katakana if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "post_code": {
+                    "description": "7-digit postal code without hyphen; null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_code": {
+                    "description": "NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_label": {
+                    "description": "Japanese label for process_code (e.g., 新規, 商号又は名称の変更)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "status": {
+                    "description": "Registration status ('active' or 'closed')",
+                    "enum": [
+                      "active",
+                      "closed",
+                    ],
+                    "type": "string",
+                  },
+                  "successor_corporate_number": {
+                    "description": "13-digit corporate number of the succeeding corporation (e.g., after merger); null if none",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "update_date": {
+                    "description": "Last record update date (YYYY-MM-DD)",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "corporate_number",
+                  "name",
+                  "name_kana",
+                  "en_name",
+                  "en_address",
+                  "legal_type",
+                  "location",
+                  "post_code",
+                  "assignment_date",
+                  "update_date",
+                  "change_date",
+                  "process_code",
+                  "process_label",
+                  "status",
+                  "close_date",
+                  "close_cause",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+            "description": "Resolved published corporate record when corporate_resolution is resolved",
+          },
+          "data_as_of": {
+            "description": "Primary dataset snapshot date (YYYY-MM-DD); null if unavailable (e.g., Web-API 404)",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "findings": {
+            "description": "Objective factual observations and differences detected during verification",
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "input": {
+            "additionalProperties": false,
+            "description": "Normalized input echo for UI re-verification; name and address are masked to null for sole proprietors",
+            "properties": {
+              "address": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "corporate_number": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "reference_date": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "registration_number": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+            },
+            "required": [
+              "name",
+              "address",
+              "corporate_number",
+              "registration_number",
+              "reference_date",
+            ],
+            "type": "object",
+          },
+          "invoice": {
+            "additionalProperties": false,
+            "description": "Qualified Invoice Issuer verification result (single-record lookup)",
+            "properties": {
+              "business_type": {
+                "enum": [
+                  "corporation",
+                  "individual",
+                  "other",
+                  "unknown",
+                ],
+                "type": "string",
+              },
+              "cancellation_date": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "corporate_name": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "country": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "domestic",
+                      "specified_foreign",
+                      "other_foreign",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "expiration_date": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "lookup_source": {
+                "enum": [
+                  "explicit",
+                  "derived_from_corporate_number",
+                  "unavailable_in_web_api",
+                  "not_performed",
+                ],
+                "type": "string",
+              },
+              "periods": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cancellation_date": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "expiration_date": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "registration_date": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "registration_date",
+                    "cancellation_date",
+                    "expiration_date",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "queried_registration_number": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "registration_date": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "status": {
+                "enum": [
+                  "registered",
+                  "cancelled",
+                  "expired",
+                  "not_found",
+                  "unavailable",
+                ],
+                "type": "string",
+              },
+              "was_registered_on_reference_date": {
+                "type": [
+                  "boolean",
+                  "null",
+                ],
+              },
+            },
+            "required": [
+              "lookup_source",
+              "queried_registration_number",
+              "status",
+              "business_type",
+              "country",
+              "registration_date",
+              "cancellation_date",
+              "expiration_date",
+              "periods",
+              "corporate_name",
+              "location",
+              "was_registered_on_reference_date",
+            ],
+            "type": "object",
+          },
+          "invoice_data_as_of": {
+            "description": "Dataset snapshot date for invoice issuer records (YYYY-MM-DD) if queried",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "name_match": {
+            "additionalProperties": false,
+            "description": "Deterministic comparison result for company name",
+            "properties": {
+              "differences": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "input_value": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "official_value": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "status": {
+                "enum": [
+                  "exact",
+                  "normalized_match",
+                  "partial_match",
+                  "predecessor_match",
+                  "mismatch",
+                  "not_provided",
+                  "not_applicable",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "status",
+              "input_value",
+              "official_value",
+              "differences",
+            ],
+            "type": "object",
+          },
+          "overall_status": {
+            "description": "Deterministic factual verification summary across corporate and invoice records",
+            "enum": [
+              "verified",
+              "attention_required",
+              "discrepancy_detected",
+              "ambiguous",
+              "not_found",
+            ],
+            "type": "string",
+          },
+          "predecessor_corporation": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "address_may_be_outdated": {
+                    "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                    "type": "boolean",
+                  },
+                  "assignment_date": {
+                    "description": "Corporate number assignment date (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "change_date": {
+                    "description": "Date of the latest recorded change event (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_cause": {
+                    "description": "Reason for closure as published (e.g., liquidation, merger); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_date": {
+                    "description": "Date of closure (YYYY-MM-DD); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "corporate_number": {
+                    "description": "13-digit Japanese national corporate number",
+                    "type": "string",
+                  },
+                  "en_address": {
+                    "description": "Registered English head office address if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "en_name": {
+                    "description": "Registered English corporate name if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "legal_type": {
+                    "description": "Corporate kind label in Japanese (e.g., 株式会社, 合同会社)",
+                    "type": "string",
+                  },
+                  "location": {
+                    "description": "Published head office location (本店又は主たる事務所の所在地)",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Official published corporate name (商号又は名称)",
+                    "type": "string",
+                  },
+                  "name_kana": {
+                    "description": "Furigana reading in katakana if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "post_code": {
+                    "description": "7-digit postal code without hyphen; null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_code": {
+                    "description": "NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_label": {
+                    "description": "Japanese label for process_code (e.g., 新規, 商号又は名称の変更)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "status": {
+                    "description": "Registration status ('active' or 'closed')",
+                    "enum": [
+                      "active",
+                      "closed",
+                    ],
+                    "type": "string",
+                  },
+                  "successor_corporate_number": {
+                    "description": "13-digit corporate number of the succeeding corporation (e.g., after merger); null if none",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "update_date": {
+                    "description": "Last record update date (YYYY-MM-DD)",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "corporate_number",
+                  "name",
+                  "name_kana",
+                  "en_name",
+                  "en_address",
+                  "legal_type",
+                  "location",
+                  "post_code",
+                  "assignment_date",
+                  "update_date",
+                  "change_date",
+                  "process_code",
+                  "process_label",
+                  "status",
+                  "close_date",
+                  "close_cause",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+            "description": "Published record of a merged/closed predecessor corporation when input.name matched a former entity succeeded by the resolved corporation",
+          },
+          "reference_date_after_data_as_of": {
+            "description": "True if reference_date is later than invoice_data_as_of (post-snapshot cancellations/expirations not yet reflected)",
+            "type": "boolean",
+          },
+          "successor_corporation": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "address_may_be_outdated": {
+                    "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                    "type": "boolean",
+                  },
+                  "assignment_date": {
+                    "description": "Corporate number assignment date (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "change_date": {
+                    "description": "Date of the latest recorded change event (YYYY-MM-DD); null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_cause": {
+                    "description": "Reason for closure as published (e.g., liquidation, merger); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "close_date": {
+                    "description": "Date of closure (YYYY-MM-DD); null if active",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "corporate_number": {
+                    "description": "13-digit Japanese national corporate number",
+                    "type": "string",
+                  },
+                  "en_address": {
+                    "description": "Registered English head office address if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "en_name": {
+                    "description": "Registered English corporate name if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "legal_type": {
+                    "description": "Corporate kind label in Japanese (e.g., 株式会社, 合同会社)",
+                    "type": "string",
+                  },
+                  "location": {
+                    "description": "Published head office location (本店又は主たる事務所の所在地)",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Official published corporate name (商号又は名称)",
+                    "type": "string",
+                  },
+                  "name_kana": {
+                    "description": "Furigana reading in katakana if published; null otherwise",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "post_code": {
+                    "description": "7-digit postal code without hyphen; null if absent",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_code": {
+                    "description": "NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "process_label": {
+                    "description": "Japanese label for process_code (e.g., 新規, 商号又は名称の変更)",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "status": {
+                    "description": "Registration status ('active' or 'closed')",
+                    "enum": [
+                      "active",
+                      "closed",
+                    ],
+                    "type": "string",
+                  },
+                  "successor_corporate_number": {
+                    "description": "13-digit corporate number of the succeeding corporation (e.g., after merger); null if none",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "update_date": {
+                    "description": "Last record update date (YYYY-MM-DD)",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "corporate_number",
+                  "name",
+                  "name_kana",
+                  "en_name",
+                  "en_address",
+                  "legal_type",
+                  "location",
+                  "post_code",
+                  "assignment_date",
+                  "update_date",
+                  "change_date",
+                  "process_code",
+                  "process_label",
+                  "status",
+                  "close_date",
+                  "close_cause",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+            "description": "Published record of the succeeding corporation when the resolved corporation is closed with a successor_corporate_number",
+          },
+          "tax_disclaimer": {
+            "description": "Notice that this tool provides public facts only and no tax judgment",
+            "type": "string",
+          },
+        },
+        "required": [
+          "overall_status",
+          "corporate_resolution",
+          "input",
+          "corporation",
+          "successor_corporation",
+          "predecessor_corporation",
+          "candidates",
+          "invoice",
+          "name_match",
+          "address_match",
+          "findings",
+          "reference_date_after_data_as_of",
+          "corporate_data_as_of",
+          "invoice_data_as_of",
+          "data_as_of",
+          "attribution",
+          "tax_disclaimer",
+        ],
+        "type": "object",
+      },
+      "title": "Verify Counterparty Corporate & Invoice Record",
+    },
+    {
+      "_meta": {
+        "openai/outputTemplate": "ui://search-results/mcp-app.html",
+        "ui": {
+          "resourceUri": "ui://search-results/mcp-app.html",
+          "visibility": [
+            "model",
+            "app",
+          ],
+        },
+        "ui/resourceUri": "ui://search-results/mcp-app.html",
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true,
+        "title": "Enrich Corporate Master Batch (Max 20 Corporations)",
+      },
+      "description": "法人マスタの名寄せ・属性補完向けに、最大20社までの企業名（略称・旧字体・全銀カナ・登録英語商号対応）または13桁法人番号を一括照合し、正式商号・フリガナ・英語表記・郵便番号・本店所在地・法人種別・指定年月日・存続/閉鎖/承継先法人番号を返します（※法人番号公表データ専用であり、個人情報を含むインボイス登録番号T+13桁の一括照会は行いません）。対話型UIでは1クリックTSVコピーに対応しています。 / Batch corporate master deduplication & enrichment for up to 20 corporations using public NTA Corporate Number data only (no bulk JCT T-number lookups), with 2-stage exact+trigram matching and 1-click TSV export.",
+      "execution": {
+        "taskSupport": "forbidden",
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "address_hint": {
+                  "description": "Optional head-office prefecture/city/address hint (e.g., '鹿児島県霧島市') to disambiguate homonymous corporations",
+                  "maxLength": 300,
+                  "type": "string",
+                },
+                "corporate_number": {
+                  "description": "Optional known 13-digit corporate number to verify/enrich directly",
+                  "maxLength": 30,
+                  "type": "string",
+                },
+                "name": {
+                  "description": "Company name to match/enrich (kanji, kana, Zengin kana like 'ｶ)ｽｸﾞｸﾙ', or registered English name). Do not input personal names or T-numbers.",
+                  "maxLength": 200,
+                  "type": "string",
+                },
+                "prefecture": {
+                  "description": "Optional 2-digit prefecture code ('01'-'47')",
+                  "pattern": "^(0[1-9]|[1-3][0-9]|4[0-7])$",
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array",
+          },
+        },
+        "required": [
+          "items",
+        ],
+        "type": "object",
+      },
+      "name": "enrich_corporate_batch",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "attribution": {
+            "description": "Attribution text required by NTA terms of service",
+            "type": "string",
+          },
+          "data_as_of": {
+            "description": "Date of the public corporate dataset (YYYY-MM-DD); null if unavailable",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "items": {
+            "description": "Ordered batch enrichment results",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "candidates": {
+                  "description": "Up to 5 candidate corporations when status is ambiguous",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address_may_be_outdated": {
+                        "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                        "type": "boolean",
+                      },
+                      "corporate_number": {
+                        "description": "13-digit Japanese national corporate number",
+                        "type": "string",
+                      },
+                      "en_name": {
+                        "description": "Registered English corporate name if published; null otherwise",
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                      "legal_type": {
+                        "description": "Corporate kind label in Japanese",
+                        "type": "string",
+                      },
+                      "location": {
+                        "description": "Published head office location",
+                        "type": "string",
+                      },
+                      "name": {
+                        "description": "Official published corporate name",
+                        "type": "string",
+                      },
+                      "status": {
+                        "description": "Registration status ('active' or 'closed')",
+                        "enum": [
+                          "active",
+                          "closed",
+                        ],
+                        "type": "string",
+                      },
+                      "update_date": {
+                        "description": "Last record update date (YYYY-MM-DD)",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "corporate_number",
+                      "name",
+                      "legal_type",
+                      "location",
+                      "update_date",
+                      "status",
+                    ],
+                    "type": "object",
+                  },
+                  "type": "array",
+                },
+                "corporation": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "address_may_be_outdated": {
+                          "description": "True if registered address may differ from current address due to residential address implementation (from NTA hihyoji flag)",
+                          "type": "boolean",
+                        },
+                        "assignment_date": {
+                          "description": "Corporate number assignment date (YYYY-MM-DD); null if absent",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "change_date": {
+                          "description": "Date of the latest recorded change event (YYYY-MM-DD); null if absent",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "close_cause": {
+                          "description": "Reason for closure as published (e.g., liquidation, merger); null if active",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "close_date": {
+                          "description": "Date of closure (YYYY-MM-DD); null if active",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "corporate_number": {
+                          "description": "13-digit Japanese national corporate number",
+                          "type": "string",
+                        },
+                        "en_address": {
+                          "description": "Registered English head office address if published; null otherwise",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "en_name": {
+                          "description": "Registered English corporate name if published; null otherwise",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "legal_type": {
+                          "description": "Corporate kind label in Japanese (e.g., 株式会社, 合同会社)",
+                          "type": "string",
+                        },
+                        "location": {
+                          "description": "Published head office location (本店又は主たる事務所の所在地)",
+                          "type": "string",
+                        },
+                        "name": {
+                          "description": "Official published corporate name (商号又は名称)",
+                          "type": "string",
+                        },
+                        "name_kana": {
+                          "description": "Furigana reading in katakana if published; null otherwise",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "post_code": {
+                          "description": "7-digit postal code without hyphen; null if absent",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "process_code": {
+                          "description": "NTA process code for the latest recorded event (e.g., 01=new, 11=name change, 12=address change, 21=closure, 71=merger)",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "process_label": {
+                          "description": "Japanese label for process_code (e.g., 新規, 商号又は名称の変更)",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "status": {
+                          "description": "Registration status ('active' or 'closed')",
+                          "enum": [
+                            "active",
+                            "closed",
+                          ],
+                          "type": "string",
+                        },
+                        "successor_corporate_number": {
+                          "description": "13-digit corporate number of the succeeding corporation (e.g., after merger); null if none",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
+                        },
+                        "update_date": {
+                          "description": "Last record update date (YYYY-MM-DD)",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "corporate_number",
+                        "name",
+                        "name_kana",
+                        "en_name",
+                        "en_address",
+                        "legal_type",
+                        "location",
+                        "post_code",
+                        "assignment_date",
+                        "update_date",
+                        "change_date",
+                        "process_code",
+                        "process_label",
+                        "status",
+                        "close_date",
+                        "close_cause",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                  "description": "Enriched published corporate master record when status is matched; null otherwise",
+                },
+                "index": {
+                  "description": "0-based index corresponding to input items array",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "address_hint": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "corporate_number": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "prefecture": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                  },
+                  "required": [
+                    "name",
+                    "corporate_number",
+                    "prefecture",
+                    "address_hint",
+                  ],
+                  "type": "object",
+                },
+                "match_confidence": {
+                  "description": "Confidence tier of the match",
+                  "enum": [
+                    "exact",
+                    "normalized",
+                    "core_or_address",
+                    "none",
+                  ],
+                  "type": "string",
+                },
+                "notes": {
+                  "description": "Objective normalization notes, closure/successor notes, or input validation errors",
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+                "status": {
+                  "description": "Resolution status for this item",
+                  "enum": [
+                    "matched",
+                    "ambiguous",
+                    "not_found",
+                    "invalid_input",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "index",
+                "input",
+                "status",
+                "match_confidence",
+                "corporation",
+                "candidates",
+                "notes",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "summary_counts": {
+            "additionalProperties": false,
+            "description": "Count breakdown by resolution status",
+            "properties": {
+              "ambiguous": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "invalid_input": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "matched": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "not_found": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "total": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+            },
+            "required": [
+              "total",
+              "matched",
+              "ambiguous",
+              "not_found",
+              "invalid_input",
+            ],
+            "type": "object",
+          },
+        },
+        "required": [
+          "items",
+          "summary_counts",
+          "data_as_of",
+          "attribution",
+        ],
+        "type": "object",
+      },
+      "title": "Enrich Corporate Master Batch (Max 20 Corporations)",
     },
     {
       "_meta": undefined,

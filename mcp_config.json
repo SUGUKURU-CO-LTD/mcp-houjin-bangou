@@ -12,6 +12,12 @@
         "lookup_invoice_issuer": {
           "eager": true
         },
+        "verify_counterparty": {
+          "eager": true
+        },
+        "enrich_corporate_batch": {
+          "eager": true
+        },
         "normalize_company_name": {
           "eager": true
         },

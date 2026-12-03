@@ -1,11 +1,11 @@
 # API Reference
 
-本 MCP サーバー（`@sugukuru/mcp-houjin-bangou` v1.1.0+）が提供する **5 Tools + 4 Prompts + 2 MCP Apps UI Resources + Completion + Error Contract + Environment Variables** のリファレンスです。
+本 MCP サーバー（`@sugukuru/mcp-houjin-bangou` v1.3.0+）が提供する **7 Tools + 4 Prompts + 2 MCP Apps UI Resources + Completion + Error Contract + Environment Variables** のリファレンスです。
 すべての定義値・型・引数・戻り値は `src/` の実装コードに対応しています。
 
 ---
 
-## Tools（全5ツール）
+## Tools（全7ツール）
 
 すべてのツールの `inputSchema` は `.strict()`（`"additionalProperties": false`）であり、未定義の余剰プロパティは拒否されます。
 
@@ -14,12 +14,14 @@
 | ツール名 | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` | `DATA_SOURCE=db` (ホスト版) | `DATA_SOURCE=web-api` (ローカル版) |
 |---|---|---|---|---|---|---|
 | `lookup_corporate_by_number` | `true` | `false` | `true` | `true` | 対応 | 対応 |
-| `search_corporate_by_name` | `true` | `false` | `true` | `true` | 対応（半角/全角 ASCII 両対応） | 対応（前方一致） |
+| `search_corporate_by_name` | `true` | `false` | `true` | `true` | 対応（半角/全角 ASCII・英語・カナ対応） | 対応（前方一致） |
 | `lookup_invoice_issuer` | `true` | `false` | `true` | `true` | 対応 | 非対応（`DATA_UNAVAILABLE`） |
+| `verify_counterparty` | `true` | `false` | `true` | `true` | 対応（法人＋インボイス総合突合） | 対応（法人情報突合のみ、非法人T番号は `DATA_UNAVAILABLE`） |
+| `enrich_corporate_batch` | `true` | `false` | `true` | `true` | 対応（最大20社・2段階検索） | 対応（最大20社・`/4/num` + `/4/name`） |
 | `validate_corporate_number` | `true` | `false` | `true` | `false` | 対応（ローカル計算） | 対応（ローカル計算） |
 | `normalize_company_name` | `true` | `false` | `true` | `false` | 対応（ローカル計算） | 対応（ローカル計算） |
 
-※ 公開実体エンティティを照会するツール3種は仕様 v1.8+ によりホスト版・ローカル版共通で `openWorldHint: true` です。外部通信を行わないローカル計算ツール2種は `openWorldHint: false` です。
+※ 公開実体エンティティを照会するツール5種は仕様 v1.8+ によりホスト版・ローカル版共通で `openWorldHint: true` です。外部通信を行わないローカル計算ツール2種は `openWorldHint: false` です。
 
 ---
 
@@ -176,6 +178,20 @@
 }
 ```
 
+### 6. `verify_counterparty`
+
+- **ソースコード定義**: [`src/tools/verify-counterparty.ts`](../src/tools/verify-counterparty.ts)
+- **目的**: 単一の取引先情報（`name`, `address`, `corporate_number`, `registration_number`, `reference_date`）を受け取り、正式商号（旧新字体75字種・前後株・全銀カナ・登録英語名）・本店所在地（丁目番地漢数字・通り名・大字字・`hihyoji`）・存続/閉鎖/合併承継・基準日時点のインボイス登録有効性を1ショットで突合します（個人事業者の氏名・住所・国内外区分は保持・出力せず入力エコーも `null` にマスク）。
+- **UI リソース連携**: `_meta.ui.resourceUri = "ui://corporate-card/mcp-app.html"`
+
+---
+
+### 7. `enrich_corporate_batch`
+
+- **ソースコード定義**: [`src/tools/enrich-corporate-batch.ts`](../src/tools/enrich-corporate-batch.ts)
+- **目的**: 法人番号公表データ（法人のみ）に限定し、最大20社の `items`（`name`, `corporate_number`, `prefecture`, `address_hint`）を一括名寄せ・属性補完します（`T`+13桁のインボイス番号一括照会は拒否）。
+- **UI リソース連携**: `_meta.ui.resourceUri = "ui://search-results/mcp-app.html"`
+
 ---
 
 ## Error Response Contract（共通エラー応答）
@@ -236,8 +252,8 @@
 
 | URI | 名称 | 接続ツール | 概要 |
 |---|---|---|---|
-| `ui://corporate-card/mcp-app.html` | Corporate Card UI | `lookup_corporate_by_number`, `lookup_invoice_issuer` | 法人詳細カードおよびインボイス登録確認カードを表示するインタラクティブ UI（番号コピー、類似商号検索、承継先法人遷移、ワンクリック・インボイス照合、基準日再確認対応） |
-| `ui://search-results/mcp-app.html` | Search Results UI | `search_corporate_by_name` | 法人名検索結果を一覧表示するインタラクティブ UI（状態フィルタ、`next_cursor` ページネーション、法人カードへのドリルダウンと履歴「戻る」対応） |
+| `ui://corporate-card/mcp-app.html` | Corporate Card UI | `lookup_corporate_by_number`, `lookup_invoice_issuer`, `verify_counterparty` | 法人詳細カード・インボイス登録確認カード・取引先1ショット総合突合監査カードを表示するインタラクティブ UI（差異ハイライト、稟議貼付用TSVコピー、類似商号検索、承継先/旧法人遷移、基準日再確認対応） |
+| `ui://search-results/mcp-app.html` | Search Results UI | `search_corporate_by_name`, `enrich_corporate_batch` | 法人名検索結果および最大20社の法人マスタ一括名寄せ結果を一覧表示するインタラクティブ UI（状態フィルタ、1クリックTSVコピー、`next_cursor` ページネーション、法人カードへのドリルダウンと履歴「戻る」対応） |
 
 ---
 

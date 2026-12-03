@@ -153,11 +153,13 @@ describe('Manifest & Metadata Consistency', () => {
     expect(agyEntry?.url).toBe(`${PUBLIC_BASE_URL}/mcp`);
     expect(agyEntry?.serverUrl).toBeUndefined();
     expect(Object.keys(agyEntry?.tools ?? {}).sort()).toEqual([
+      'enrich_corporate_batch',
       'lookup_corporate_by_number',
       'lookup_invoice_issuer',
       'normalize_company_name',
       'search_corporate_by_name',
       'validate_corporate_number',
+      'verify_counterparty',
     ]);
   });
 

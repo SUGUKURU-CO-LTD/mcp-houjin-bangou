@@ -126,7 +126,7 @@ vi.mock('@modelcontextprotocol/ext-apps', () => ({
 }));
 
 import { bootstrapMcpUiApp } from '../../src/ui/views.js';
-import { buildInvoiceCardViewModel } from '../../src/ui/shared.js';
+import { buildInvoiceCardViewModel, inferUiToolNameFromArgs } from '../../src/ui/shared.js';
 
 function toKebabCase(key: string): string {
   return key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
@@ -1304,5 +1304,385 @@ describe('MCP Apps UI Controller (src/ui/views.ts)', () => {
     await flushMicrotasks();
     expect(startViewTransitionSpy).toHaveBeenCalledTimes(2);
     expect(env.root.querySelector('h1[tabindex="-1"]')?.focused).toBe(true);
+  });
+
+  it('infers Phase 2 tool names accurately and renders interactive `counterparty-card` (audit TSV copy, reverify by date, drilldown, sole-proprietor masking)', async () => {
+    expect(inferUiToolNameFromArgs({ items: [{ name: 'スグクル株式会社' }] })).toBe(
+      'enrich_corporate_batch',
+    );
+    expect(
+      inferUiToolNameFromArgs({
+        name: 'スグクル株式会社',
+        address: '鹿児島県霧島市国分中央1-2-32',
+      }),
+    ).toBe('verify_counterparty');
+    expect(
+      inferUiToolNameFromArgs({
+        corporate_number: '9340001026142',
+        reference_date: '2026-09-01',
+      }),
+    ).toBe('verify_counterparty');
+    expect(inferUiToolNameFromArgs({ registration_number: 'T9340001026142' })).toBe(
+      'lookup_invoice_issuer',
+    );
+    expect(
+      inferUiToolNameFromArgs({
+        registration_number: 'T9340001026142',
+        name: 'スグクル株式会社',
+      }),
+    ).toBe('verify_counterparty');
+    expect(inferUiToolNameFromArgs({ name: 'スグクル' }, 'search-results')).toBe(
+      'search_corporate_by_name',
+    );
+
+    const copiedTexts: string[] = [];
+    env.setClipboardWrite(async (t) => {
+      copiedTexts.push(t);
+    });
+
+    const app = (await bootstrapMcpUiApp({
+      name: 'test-ui',
+      version: '1.3.0',
+      defaultMode: 'corporate-card',
+    })) as unknown as FakeAppInstance;
+
+    const sampleVerifyOutput = {
+      overall_status: 'verified' as const,
+      corporate_resolution: 'resolved' as const,
+      input: {
+        name: 'スグクル(株)',
+        address: '鹿児島県霧島市国分中央1-2-32',
+        corporate_number: '9340001026142',
+        registration_number: 'T9340001026142',
+        reference_date: '2026-09-01',
+      },
+      corporation: SAMPLE_CORP_OUTPUT.corporation,
+      successor_corporation: null,
+      predecessor_corporation: null,
+      candidates: [],
+      invoice: {
+        lookup_source: 'explicit' as const,
+        queried_registration_number: 'T9340001026142',
+        status: 'registered' as const,
+        business_type: 'corporation' as const,
+        country: 'domestic' as const,
+        registration_date: '2023-10-01',
+        cancellation_date: null,
+        expiration_date: null,
+        periods: [
+          { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+        ],
+        corporate_name: 'スグクル株式会社',
+        location: '鹿児島県霧島市国分中央１丁目２−３２',
+        was_registered_on_reference_date: true,
+      },
+      name_match: {
+        status: 'normalized_match' as const,
+        input_value: 'スグクル(株)',
+        official_value: 'スグクル株式会社',
+        differences: ['略称展開（→ 株式会社）'],
+      },
+      address_match: {
+        status: 'normalized_match' as const,
+        input_value: '鹿児島県霧島市国分中央1-2-32',
+        official_value: '鹿児島県霧島市国分中央１丁目２−３２',
+        differences: ['丁目・番地・数字表記の正規化により一致'],
+      },
+      findings: ['商号照合: 略称展開（→ 株式会社）'],
+      reference_date_after_data_as_of: false,
+      corporate_data_as_of: '2026-10-15',
+      invoice_data_as_of: '2026-10-01',
+      data_as_of: '2026-10-15',
+      attribution: '出典：国税庁法人番号公表サイト',
+      tax_disclaimer: '※本ツールは客観的な公表事実のみを返却します。',
+    };
+
+    app.emit('toolresult', { structuredContent: sampleVerifyOutput });
+    expect(env.root.querySelector('#counterparty-audit-heading')?.textContent).toBe(
+      'スグクル株式会社',
+    );
+
+    // 1. Copy audit TSV record
+    env.root.querySelector('#copy-audit-record')?.click();
+    await flushMicrotasks();
+    expect(copiedTexts.length).toBe(1);
+    expect(copiedTexts[0]).toContain('総合判定\t照合一致');
+    expect(copiedTexts[0]).toContain('9340001026142');
+    expect(copiedTexts[0]).toContain('T9340001026142');
+
+    // 2. Re-verify with updated reference_date
+    type CapturedCall = { name: string; arguments: Record<string, unknown> };
+    const capturedCalls: CapturedCall[] = [];
+    mockState.callServerToolImpl = async (req) => {
+      capturedCalls.push(req);
+      return {
+        structuredContent: {
+          ...sampleVerifyOutput,
+          overall_status: 'attention_required',
+          input: { ...sampleVerifyOutput.input, reference_date: '2026-10-20' },
+          reference_date_after_data_as_of: true,
+        },
+      };
+    };
+    const dateInput = env.root.querySelector('#reverify-ref-date');
+    if (dateInput) dateInput.value = '2026-10-20';
+    env.root.querySelector('#reverify-counterparty-date')?.click();
+    await flushMicrotasks();
+    expect(capturedCalls[0]?.name).toBe('verify_counterparty');
+    expect(capturedCalls[0]?.arguments['reference_date']).toBe('2026-10-20');
+
+    // 3. Drilldown to corporate card & return via #nav-back
+    mockState.callServerToolImpl = async () => ({ structuredContent: SAMPLE_CORP_OUTPUT });
+    env.root.querySelector('#view-corporate-card')?.click();
+    await flushMicrotasks();
+    expect(env.root.querySelector('#nav-back')?.textContent).toContain('突合結果カードに戻る');
+    env.root.querySelector('#nav-back')?.click();
+    expect(env.root.querySelector('#counterparty-audit-heading')?.textContent).toBe(
+      'スグクル株式会社',
+    );
+
+    // 4. Sole-proprietor result hides diff table, shows privacy notice without PII, and scrubs prior `toolinput` PII from `lastToolCall`
+    app.emit('toolinput', {
+      arguments: {
+        name: '山田 太郎',
+        address: '東京都世田谷区1-1-1',
+        registration_number: 'T1000000000001',
+        reference_date: '2026-09-01',
+      },
+    });
+    app.emit('toolresult', {
+      structuredContent: {
+        ...sampleVerifyOutput,
+        corporate_resolution: 'not_applicable',
+        input: {
+          name: null,
+          address: null,
+          corporate_number: null,
+          registration_number: 'T1000000000001',
+          reference_date: '2026-09-01',
+        },
+        corporation: null,
+        invoice: {
+          lookup_source: 'explicit',
+          queried_registration_number: 'T1000000000001',
+          status: 'registered',
+          business_type: 'individual',
+          country: null,
+          registration_date: '2023-10-01',
+          cancellation_date: null,
+          expiration_date: null,
+          periods: [
+            { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+          ],
+          corporate_name: null,
+          location: null,
+          was_registered_on_reference_date: true,
+        },
+        name_match: {
+          status: 'not_applicable',
+          input_value: null,
+          official_value: null,
+          differences: [],
+        },
+        address_match: {
+          status: 'not_applicable',
+          input_value: null,
+          official_value: null,
+          differences: [],
+        },
+        findings: [],
+      },
+    });
+    expect(env.root.querySelector('.diff-table-wrap')).toBeNull();
+    expect(env.root.querySelector('.notice-box')?.textContent).toContain('個人事業者');
+
+    // Re-verifying by date after sole-proprietor result must NOT resend unmasked personal name/address from `toolinput`
+    capturedCalls.length = 0;
+    mockState.callServerToolImpl = async (req) => {
+      capturedCalls.push(req);
+      return {
+        structuredContent: {
+          ...sampleVerifyOutput,
+          corporate_resolution: 'not_applicable',
+          input: {
+            name: null,
+            address: null,
+            corporate_number: null,
+            registration_number: 'T1000000000001',
+            reference_date: '2026-10-01',
+          },
+          corporation: null,
+          invoice: {
+            lookup_source: 'explicit',
+            queried_registration_number: 'T1000000000001',
+            status: 'registered',
+            business_type: 'individual',
+            country: null,
+            registration_date: '2023-10-01',
+            cancellation_date: null,
+            expiration_date: null,
+            periods: [
+              { registration_date: '2023-10-01', cancellation_date: null, expiration_date: null },
+            ],
+            corporate_name: null,
+            location: null,
+            was_registered_on_reference_date: true,
+          },
+          name_match: {
+            status: 'not_applicable',
+            input_value: null,
+            official_value: null,
+            differences: [],
+          },
+          address_match: {
+            status: 'not_applicable',
+            input_value: null,
+            official_value: null,
+            differences: [],
+          },
+          findings: [],
+        },
+      };
+    };
+    const solePropDateInput = env.root.querySelector('#reverify-ref-date');
+    if (solePropDateInput) solePropDateInput.value = '2026-10-01';
+    env.root.querySelector('#reverify-counterparty-date')?.click();
+    await flushMicrotasks();
+    expect(capturedCalls[0]?.name).toBe('verify_counterparty');
+    expect(capturedCalls[0]?.arguments).toEqual({
+      registration_number: 'T1000000000001',
+      reference_date: '2026-10-01',
+    });
+
+    // 5. Defensive UI masking when corporate_resolution === 'not_applicable' and business_type === 'unknown'
+    app.emit('toolresult', {
+      structuredContent: {
+        ...sampleVerifyOutput,
+        overall_status: 'not_found',
+        corporate_resolution: 'not_applicable',
+        input: {
+          name: '未マスク個人氏名',
+          address: '未マスク個人住所',
+          corporate_number: null,
+          registration_number: 'T3000000000007',
+          reference_date: null,
+        },
+        corporation: null,
+        invoice: {
+          lookup_source: 'explicit',
+          queried_registration_number: 'T3000000000007',
+          status: 'not_found',
+          business_type: 'unknown',
+          country: null,
+          registration_date: null,
+          cancellation_date: null,
+          expiration_date: null,
+          periods: [],
+          corporate_name: null,
+          location: null,
+          was_registered_on_reference_date: null,
+        },
+        name_match: {
+          status: 'exact',
+          input_value: '未マスク個人氏名',
+          official_value: null,
+          differences: [],
+        },
+        address_match: {
+          status: 'exact',
+          input_value: '未マスク個人住所',
+          official_value: null,
+          differences: [],
+        },
+        findings: [],
+      },
+    });
+    expect(env.root.querySelector('.diff-table-wrap')).toBeNull();
+    expect(env.root.textContent).not.toContain('未マスク個人');
+  });
+
+  it('routes `enrich_corporate_batch` output to `batch-results` under `defaultMode: "search-results"`, filters rows, and copies 1-click TSV', async () => {
+    const copiedTexts: string[] = [];
+    env.setClipboardWrite(async (t) => {
+      copiedTexts.push(t);
+    });
+
+    const app = (await bootstrapMcpUiApp({
+      name: 'test-ui',
+      version: '1.3.0',
+      defaultMode: 'search-results',
+    })) as unknown as FakeAppInstance;
+
+    app.emit('toolinput', {
+      arguments: {
+        items: [{ name: 'スグクル株式会社' }, { name: '該当なし商事' }],
+      },
+    });
+
+    app.emit('toolresult', {
+      structuredContent: {
+        items: [
+          {
+            index: 0,
+            input: {
+              name: 'スグクル株式会社',
+              corporate_number: null,
+              prefecture: null,
+              address_hint: null,
+            },
+            status: 'matched',
+            match_confidence: 'exact',
+            corporation: SAMPLE_CORP_OUTPUT.corporation,
+            candidates: [],
+            notes: [],
+          },
+          {
+            index: 1,
+            input: {
+              name: '該当なし商事',
+              corporate_number: null,
+              prefecture: null,
+              address_hint: null,
+            },
+            status: 'not_found',
+            match_confidence: 'none',
+            corporation: null,
+            candidates: [],
+            notes: [],
+          },
+        ],
+        summary_counts: {
+          total: 2,
+          matched: 1,
+          ambiguous: 0,
+          not_found: 1,
+          invalid_input: 0,
+        },
+        data_as_of: '2026-10-15',
+        attribution: '出典：国税庁法人番号公表サイト',
+      },
+    });
+
+    expect(env.root.querySelector('#batch-results-heading')?.textContent).toBe(
+      '法人マスタ一括名寄せ結果',
+    );
+
+    // 1-click TSV copy (all 2 rows)
+    env.root.querySelector('#copy-batch-tsv')?.click();
+    await flushMicrotasks();
+    expect(copiedTexts).toHaveLength(1);
+    expect(copiedTexts[0]).toContain('No.\t入力社名・番号\t判定\t法人番号\t公表正式商号');
+    expect(copiedTexts[0]).toContain('1\tスグクル株式会社\t特定完了\t9340001026142');
+    expect(copiedTexts[0]).toContain('2\t該当なし商事\t該当なし');
+
+    // Filter to matched only -> TSV copy reflects filtered view (1 row)
+    const pills = env.root.findAll((el) => el.className === 'filter-pill');
+    expect(pills).toHaveLength(4);
+    pills[1]?.click(); // "特定完了 (1)"
+    env.root.querySelector('#copy-batch-tsv')?.click();
+    await flushMicrotasks();
+    expect(copiedTexts).toHaveLength(2);
+    expect(copiedTexts[1]).toContain('スグクル株式会社');
+    expect(copiedTexts[1]).not.toContain('該当なし商事');
   });
 });

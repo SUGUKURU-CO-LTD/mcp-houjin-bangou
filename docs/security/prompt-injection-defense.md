@@ -24,7 +24,7 @@ This document publishes the prompt injection and MCP threat defense design of `@
 - **`eslint.config.js` で `no-new-func`, `no-eval`, `no-implied-eval` を `error`** に設定。
 - **`initialize` で `listChanged: false` を返却**（`tools`, `resources`, `prompts` すべて `listChanged: false`）し、起動後にプリミティブ定義を変更しない。
 - **`tests/integration/mcp-contract-snapshot.test.ts`** により、`tools/list`・`prompts/list`・`resources/list` の完全一致スナップショットを CI でロック。
-- **`/.well-known/mcp.json` に Server Card（現行 `version: "1.2.0"`）を公開**し、提供プリミティブと安全対策メタデータを明示。
+- **`/.well-known/mcp.json` に Server Card（現行 `version: "1.3.0"`）を公開**し、提供プリミティブと安全対策メタデータを明示。
 
 ### 2. Tool Shadowing (Cross-Server)
 
@@ -44,7 +44,7 @@ This document publishes the prompt injection and MCP threat defense design of `@
 
 - **すべてのツール説明文は人間可読な事実説明のみ** で構成し、`<IMPORTANT>` や `<system>` 等のメタ命令タグを含めない。
 - **CI での自動 grep 検査**: `.github/workflows/ci.yml` で `grep -RInE '<IMPORTANT>|<instruction|<system>|ignore previous|disregard' src/tools/` を実行し、検出時はビルドを失敗させる。
-- **全 5 ツールの `inputSchema` に Zod `.strict()`（`"additionalProperties": false`）を適用**: スキーマ外のフリースロット引数をプロトコル層で拒否し、パラメータ密輸を構造的に遮断。
+- **全 7 ツールの `inputSchema` に Zod `.strict()`（`"additionalProperties": false`）を適用**: スキーマ外のフリースロット引数をプロトコル層で拒否し、パラメータ密輸を構造的に遮断。
 - **`NTA_APPLICATION_ID` / `DATABASE_URL` は環境変数のみから取得**: ツール引数からは一切受け取らない。
 
 ### 4. Response-Mediated Injection & XSS in MCP Apps UI
@@ -74,7 +74,7 @@ This document publishes the prompt injection and MCP threat defense design of `@
 
 ### Read-Only アノテーションの明示
 
-すべてのツールに以下の MCP Tool Annotations を明示しています（公開実体を照会する 3 ツールは `openWorldHint: true`、ローカル純粋計算の 2 ツールは `openWorldHint: false`）：
+すべてのツールに以下の MCP Tool Annotations を明示しています（公開実体を照会する 5 ツールは `openWorldHint: true`、ローカル純粋計算の 2 ツールは `openWorldHint: false`）：
 
 ```typescript
 {
@@ -113,3 +113,4 @@ This document publishes the prompt injection and MCP threat defense design of `@
 - 2026-11-30: v1.1.3（制御文字・不可視文字入力の `INVALID_INPUT` 拒否、`NtaClient` エラー応答からの `NTA_APPLICATION_ID` 秘匿、`IpRateLimiter` バケット上限によるメモリ有界化、`/.well-known/openai-apps-challenge` への `helmet` ヘッダ適用、UI クリップボード・非同期競合ガード強化）
 - 2026-11-30: v1.1.4（`Origin` 検証の RFC 6454 厳格化によるパス・ユーザー情報偽装拒否、Unicode Bidi 制御文字・不可視フィラー・改行入力サニタイズ、法人種別単独正規化修正、`completion/complete` 入力長・制御文字検証）
 - 2026-12-02: v1.2.0（Phase 1：登録英語表記・指定日／異動シグナル・全銀協カナ消込正規化・法人限定インボイス国内外区分 `country` 厳格ゲート＆複数登録期間 `periods` 出力、MCP Apps UI View Transitions / `popover` / `<details>` 拡張）
+- 2026-12-03: v1.3.0（Phase 2：単一取引先1ショット総合突合 `verify_counterparty`・法人マスタ限定20社バッチ名寄せ `enrich_corporate_batch` 追加、個人事業者入力エコーマスク・非法人T番号外部送信抑止・T番号バッチ照会拒否、MCP Apps 監査カード／一括TSV出力UI拡張）
