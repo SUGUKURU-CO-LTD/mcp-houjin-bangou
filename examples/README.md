@@ -4,6 +4,9 @@
 
 - [`claude-desktop-config.json`](claude-desktop-config.json) - Claude Desktop 用の `mcpServers` 設定 + 動作サンプルプロンプト 5 件
 - [`cursor-mcp.json`](cursor-mcp.json) - Cursor 用の `mcpServers` 設定（`streamable-http`）
+- [`goose-config.yaml`](goose-config.yaml) - Goose (`~/.config/goose/config.yaml`) 用の `streamable_http` 拡張設定（MCP Apps UI 対応）
+- [`dify-mcp-setup.md`](dify-mcp-setup.md) - Dify Studio の MCP 接続設定・システムプロンプト・Dify Marketplace 公開用コピー
+- [`n8n-invoice-verification-workflow.json`](n8n-invoice-verification-workflow.json) - n8n にそのままインポート可能な `verify_counterparty` 自動突合ワークフロー（クレデンシャル非含有）
 
 ## 動作サンプルプロンプト (UC-1〜UC-5)
 

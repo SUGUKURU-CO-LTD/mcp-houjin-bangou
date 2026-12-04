@@ -6,6 +6,7 @@
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=houjin-bangou&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp%22%7D)
 [![ChatGPT Plugin](https://img.shields.io/badge/ChatGPT-Plugin_Live-10A37F?logo=openai&logoColor=white)](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2)
 [![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-jp.co.sugu--kuru-1F4E79)](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou)
+[![Glama MCP](https://img.shields.io/badge/Glama-MCP_Server-6366F1)](https://glama.ai/mcp/servers/SUGUKURU-CO-LTD/mcp-houjin-bangou)
 [![npm version](https://img.shields.io/npm/v/@sugukuru/mcp-houjin-bangou.svg)](https://www.npmjs.com/package/@sugukuru/mcp-houjin-bangou)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/actions/workflows/ci.yml/badge.svg)](https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/actions/workflows/ci.yml)
@@ -34,6 +35,8 @@
   1. **設定（Settings）** → **コネクタ（Connectors）** → **カスタムコネクタを追加** を開く。
   2. リモート MCP サーバー URL に `https://houjin.mcp.sugu-kuru.co.jp/mcp` を入力して保存（認証不要）。
   3. チャットで「鹿児島県のスグクル株式会社の法人番号とインボイス登録状況を教えて」「請求書の T9340001026142 が 2026-10-01 時点で有効か確認して」と話しかけるだけ！
+- **Glama（ツール一覧・オンラインテスト）**:
+  [Glama MCP Server](https://glama.ai/mcp/servers/SUGUKURU-CO-LTD/mcp-houjin-bangou) および [Glama MCP Connector](https://glama.ai/mcp/connectors/jp.co.sugu-kuru/mcp-houjin-bangou) から、全ツールの仕様確認・TDQS スコア閲覧・MCP Inspector によるオンライン試用が可能です。
 
 ---
 
