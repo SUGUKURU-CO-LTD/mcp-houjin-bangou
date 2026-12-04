@@ -10,7 +10,7 @@
  *   - 内部メタデータ (requestId, traceId, internal_timestamp) は一切含めない
  */
 
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, EmbeddedResource } from '@modelcontextprotocol/sdk/types.js';
 
 export type CommonErrorCode =
   'INVALID_INPUT' | 'NOT_FOUND' | 'DATA_UNAVAILABLE' | 'RATE_LIMITED' | 'INTERNAL_ERROR';
@@ -31,7 +31,7 @@ export interface ToolErrorResponse extends CallToolResult {
 }
 
 export interface ToolSuccessResponse<T extends Record<string, unknown>> extends CallToolResult {
-  content: [{ type: 'text'; text: string }];
+  content: [{ type: 'text'; text: string }, ...EmbeddedResource[]];
   structuredContent: T;
 }
 
@@ -45,6 +45,23 @@ export function createSuccessResponse<T extends Record<string, unknown>>(
         type: 'text',
         text: summary,
       },
+    ],
+    structuredContent,
+  };
+}
+
+export function createSuccessResponseWithA2ui<T extends Record<string, unknown>>(
+  summary: string,
+  structuredContent: T,
+  a2uiResource: EmbeddedResource,
+): ToolSuccessResponse<T> {
+  return {
+    content: [
+      {
+        type: 'text',
+        text: summary,
+      },
+      a2uiResource,
     ],
     structuredContent,
   };

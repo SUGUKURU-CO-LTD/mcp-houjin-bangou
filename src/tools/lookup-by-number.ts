@@ -29,10 +29,13 @@ import {
 } from '../repository/corporate-repository.js';
 import {
   createSuccessResponse,
+  createSuccessResponseWithA2ui,
   createErrorResponse,
   NTA_CORPORATE_WEB_API_ATTRIBUTION,
   formatAttributionLine,
+  type ToolSuccessResponse,
 } from '../lib/tool-response.js';
+import { buildCorporateCardA2ui } from '../a2ui/index.js';
 import { Result } from '../lib/result.js';
 
 const InputSchema = z
@@ -260,6 +263,24 @@ export function registerLookupByNumberTool(server: McpServer, deps: LookupByNumb
     deps.dataSource === 'db' || (deps.dbProvider !== undefined && deps.ntaClient === undefined);
   const annotations = getToolAnnotations('lookup_corporate_by_number', isDb ? 'db' : 'web-api');
 
+  const respondWithA2ui = (
+    summary: string,
+    structured: LookupByNumberOutput,
+    traceId: string,
+  ): ToolSuccessResponse<LookupByNumberOutput> => {
+    try {
+      const a2uiResource = buildCorporateCardA2ui(structured);
+      return createSuccessResponseWithA2ui(summary, structured, a2uiResource);
+    } catch (err) {
+      deps.logger.error('a2ui_build_failed', {
+        tool: 'lookup_corporate_by_number',
+        error_type: err instanceof Error ? err.name : 'unknown_error',
+        trace_id: traceId,
+      });
+      return createSuccessResponse(summary, structured);
+    }
+  };
+
   registerAppTool(
     server,
     'lookup_corporate_by_number',
@@ -376,9 +397,10 @@ export function registerLookupByNumberTool(server: McpServer, deps: LookupByNumb
           attribution: val.attribution,
         };
 
-        return createSuccessResponse(
+        return respondWithA2ui(
           buildSummaryText(corporationOutput, val.data_as_of, val.attribution),
           output,
+          trace.traceContext.traceId,
         );
       }
 
@@ -534,9 +556,10 @@ export function registerLookupByNumberTool(server: McpServer, deps: LookupByNumb
         attribution,
       };
 
-      return createSuccessResponse(
+      return respondWithA2ui(
         buildSummaryText(corporationOutput, dataAsOf, attribution),
         structuredContent,
+        trace.traceContext.traceId,
       );
     },
   );

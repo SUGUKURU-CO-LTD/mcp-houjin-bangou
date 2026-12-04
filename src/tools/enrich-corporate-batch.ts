@@ -47,12 +47,14 @@ import { SearchResultItemSchema } from './search-by-name.js';
 import {
   createErrorResponse,
   createSuccessResponse,
+  createSuccessResponseWithA2ui,
   formatAttributionLine,
   NTA_CORPORATE_HOST_ATTRIBUTION,
   NTA_CORPORATE_WEB_API_ATTRIBUTION,
   type ToolErrorResponse,
   type ToolSuccessResponse,
 } from '../lib/tool-response.js';
+import { buildBatchResultsA2ui } from '../a2ui/index.js';
 import { Result } from '../lib/result.js';
 
 const T_NUMBER_LIKE_REGEX = /^[\s\u3000]*[TtＴｔ][-‐‑–—―－\u2212\s]*[0-9０-９]{13}[\s\u3000]*$/u;
@@ -219,6 +221,24 @@ export function registerEnrichCorporateBatchTool(
   const isDb =
     deps.dataSource === 'db' || (deps.dbProvider !== undefined && deps.ntaClient === undefined);
   const annotations = getToolAnnotations('enrich_corporate_batch', isDb ? 'db' : 'web-api');
+
+  const respondWithA2ui = (
+    summary: string,
+    structured: EnrichCorporateBatchOutput,
+    traceId: string,
+  ): ToolSuccessResponse<EnrichCorporateBatchOutput> => {
+    try {
+      const a2uiResource = buildBatchResultsA2ui(structured);
+      return createSuccessResponseWithA2ui(summary, structured, a2uiResource);
+    } catch (err) {
+      deps.logger.error('a2ui_build_failed', {
+        tool: 'enrich_corporate_batch',
+        error_type: err instanceof Error ? err.name : 'unknown_error',
+        trace_id: traceId,
+      });
+      return createSuccessResponse(summary, structured);
+    }
+  };
 
   registerAppTool(
     server,
@@ -412,7 +432,7 @@ export function registerEnrichCorporateBatchTool(
           trace_id: trace.traceContext.traceId,
         });
 
-        return createSuccessResponse(buildSummaryText(output), output);
+        return respondWithA2ui(buildSummaryText(output), output, trace.traceContext.traceId);
       }
 
       // 3. ローカル Web-API モード: 10件単位 /4/num バッチ + 重複排除 /4/name (mode='2') + 中断シグナル保護
@@ -771,7 +791,7 @@ export function registerEnrichCorporateBatchTool(
         trace_id: trace.traceContext.traceId,
       });
 
-      return createSuccessResponse(buildSummaryText(output), output);
+      return respondWithA2ui(buildSummaryText(output), output, trace.traceContext.traceId);
     },
   );
 }

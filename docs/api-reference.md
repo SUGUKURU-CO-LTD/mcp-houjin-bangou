@@ -1,6 +1,6 @@
 # API Reference
 
-本 MCP サーバー（`@sugukuru/mcp-houjin-bangou` v1.3.0+）が提供する **7 Tools + 4 Prompts + 2 MCP Apps UI Resources + Completion + Error Contract + Environment Variables** のリファレンスです。
+本 MCP サーバー（`@sugukuru/mcp-houjin-bangou` v1.4.0+）が提供する **7 Tools + 4 Prompts + 2 MCP Apps UI Resources + A2UI v1.0 Declarative Surfaces + Completion + Error Contract + Environment Variables** のリファレンスです。
 すべての定義値・型・引数・戻り値は `src/` の実装コードに対応しています。
 
 ---

@@ -36,10 +36,13 @@ import {
 } from '../lib/pagination.js';
 import {
   createSuccessResponse,
+  createSuccessResponseWithA2ui,
   createErrorResponse,
   NTA_CORPORATE_WEB_API_ATTRIBUTION,
   formatAttributionLine,
+  type ToolSuccessResponse,
 } from '../lib/tool-response.js';
+import { buildSearchResultsA2ui, type SearchQueryContext } from '../a2ui/index.js';
 import { Result } from '../lib/result.js';
 
 const InputSchema = z
@@ -141,6 +144,25 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
   const isDb =
     deps.dataSource === 'db' || (deps.dbProvider !== undefined && deps.ntaClient === undefined);
   const annotations = getToolAnnotations('search_corporate_by_name', isDb ? 'db' : 'web-api');
+
+  const respondWithA2ui = (
+    summary: string,
+    structured: SearchByNameOutput,
+    queryContext: SearchQueryContext,
+    traceId: string,
+  ): ToolSuccessResponse<SearchByNameOutput> => {
+    try {
+      const a2uiResource = buildSearchResultsA2ui(structured, { queryContext });
+      return createSuccessResponseWithA2ui(summary, structured, a2uiResource);
+    } catch (err) {
+      deps.logger.error('a2ui_build_failed', {
+        tool: 'search_corporate_by_name',
+        error_type: err instanceof Error ? err.name : 'unknown_error',
+        trace_id: traceId,
+      });
+      return createSuccessResponse(summary, structured);
+    }
+  };
 
   registerAppTool(
     server,
@@ -326,7 +348,12 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
           formatAttributionLine(val.attribution),
         ].join('\n');
 
-        return createSuccessResponse(summary, output);
+        return respondWithA2ui(
+          summary,
+          output,
+          { name: trimmed, ...(prefecture ? { prefecture } : {}), limit },
+          trace.traceContext.traceId,
+        );
       }
 
       // ローカル版 (国税庁 Web-API 直接呼出) モード
@@ -566,7 +593,12 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
         formatAttributionLine(NTA_CORPORATE_WEB_API_ATTRIBUTION),
       ].join('\n');
 
-      return createSuccessResponse(summary, structuredContent);
+      return respondWithA2ui(
+        summary,
+        structuredContent,
+        { name: trimmed, ...(prefecture ? { prefecture } : {}), limit },
+        trace.traceContext.traceId,
+      );
     },
   );
 }

@@ -145,7 +145,7 @@ After starting the local HTTP server in a terminal (`http://localhost:3001/mcp`)
 
 ---
 
-## Prompts (4) & MCP Apps UI Resources (2)
+## Prompts (4), MCP Apps UI Resources (2) & A2UI v1.0 Support
 
 - **Prompts**:
   - `invoice-verification-check`: Verify a received invoice's `T`+13-digit registration number, transaction date (`reference_date`), and corporate existence/merger succession in one step, producing a factual accounting verification record (no tax advice; no personal contact fields).
@@ -153,9 +153,11 @@ After starting the local HTTP server in a terminal (`http://localhost:3001/mcp`)
   - `sales-list-enrichment`: Enrich a list of company names (up to 20 per request) with 13-digit corporate numbers and published head-office addresses.
   - `customer-master-dedup`: Detect duplicate customer master records caused by notation variants, mergers, or relocations.
 - **MCP Apps UI Resources (`@modelcontextprotocol/ext-apps` v1.7 + ChatGPT `openai/outputTemplate`)**:
-  - `ui://corporate-card/mcp-app.html`: Interactive card view for both `lookup_corporate_by_number` (Corporate Card with corporate-number copy, **one-click TSV Vendor Master bulk copy** for Excel/ERP/kintone, core-name similar-company search, successor drill-down, and one-click Qualified Invoice cross-check + reference-date picker) and `lookup_invoice_issuer` (Invoice Verification Card with corporate profile link).
-  - `ui://search-results/mcp-app.html`: Responsive table/card view for `search_corporate_by_name` with status filter pills, interactive `next_cursor` pagination, view-history back navigation, OS text-scale adaptation, and `updateModelContext` synchronization.
-  - Every tool also returns complete human-readable text (`content`) and machine-readable `structuredContent`, so headless CLI or non-UI clients fulfill all workflows without loss of information.
+  - `ui://corporate-card/mcp-app.html`: Interactive card view for `lookup_corporate_by_number` (Corporate Card with corporate-number copy, **one-click TSV Vendor Master bulk copy** for Excel/ERP/kintone, core-name similar-company search, successor drill-down, and one-click Qualified Invoice cross-check + reference-date picker), `lookup_invoice_issuer` (Invoice Verification Card with corporate profile link), and `verify_counterparty` (Counterparty Audit Card with diff highlights).
+  - `ui://search-results/mcp-app.html`: Responsive table/card view for `search_corporate_by_name` and `enrich_corporate_batch` with status filter pills, interactive `next_cursor` pagination, one-click TSV export, view-history back navigation, OS text-scale adaptation, and `updateModelContext` synchronization.
+- **A2UI v1.0 Declarative UI Payloads (`application/a2ui+json`)**:
+  - All 5 interactive workflows (`lookup_corporate_by_number`, `lookup_invoice_issuer`, `verify_counterparty`, `search_corporate_by_name`, `enrich_corporate_batch`) also emit standard [A2UI v1.0](https://a2ui.org/concepts/overview/) payloads (`[createSurface, updateComponents, updateDataModel]` targeting the official Basic Catalog with zero custom components) in `content[1]` (`type: "resource"`, `mimeType: "application/a2ui+json"`, `uri: "a2ui://houjin-bangou/<workflow>/<surfaceId>"`).
+  - Every tool continues to return complete human-readable text (`content[0]`) and machine-readable `structuredContent`, so headless CLI or non-UI clients fulfill all workflows without breaking changes.
 
 ---
 

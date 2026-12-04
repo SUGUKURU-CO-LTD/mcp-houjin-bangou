@@ -145,7 +145,7 @@ Claude Desktop ではアプリ内の **「設定 → コネクタ（Connectors�
 
 ---
 
-## プロンプト（4種）と MCP Apps UI リソース（2種）
+## プロンプト（4種）と MCP Apps UI / A2UI v1.0 サポート
 
 - **Prompts**:
   - `invoice-verification-check`: 受領した請求書・領収書の `T`+13桁登録番号・取引年月日・発行元法人名を渡し、基準日時点のインボイス登録事実と法人の存続・合併承継・社名一致を一括点検して確認記録を作成します（税務判断・個人連絡先は扱いません）。
@@ -153,9 +153,11 @@ Claude Desktop ではアプリ内の **「設定 → コネクタ（Connectors�
   - `sales-list-enrichment`: 複数社のリスト（1回最大20社）に対して法人番号・正式名称・所在地を一括付与します。
   - `customer-master-dedup`: 顧客マスタ内の表記揺れ・移転・合併による重複候補を検出します。
 - **MCP Apps UI リソース（`@modelcontextprotocol/ext-apps` v1.7 ＋ ChatGPT `openai/outputTemplate` 互換）**:
-  - `ui://corporate-card/mcp-app.html`: `lookup_corporate_by_number`（法人番号コピー・**Excel/ERP/kintone 貼り付け用の「マスタ登録用に一括コピー」**・法人格を除いたコア名での類似商号検索・承継先法人ドリルダウン・ワンクリックでのインボイス登録確認＆基準日ピッカー）および `lookup_invoice_issuer`（インボイス登録確認カード・法人基本情報への相互遷移）のインタラクティブ表示。
-  - `ui://search-results/mcp-app.html`: `search_corporate_by_name` のレスポンシブ一覧表示（状態フィルタ・`next_cursor` ページ送り・履歴スタックによる戻るナビゲーション・OS 文字サイズ拡大追従・`updateModelContext` 同期対応）。
-  - UI を描画しない CLI やヘッドレスクライアントでも、`content`（要約テキスト）と `structuredContent`（構造化 JSON）だけで全ての情報を過不足なく利用できます。
+  - `ui://corporate-card/mcp-app.html`: `lookup_corporate_by_number`（法人番号コピー・**Excel/ERP/kintone 貼り付け用の「マスタ登録用に一括コピー」**・法人格を除いたコア名での類似商号検索・承継先法人ドリルダウン・ワンクリックでのインボイス登録確認＆基準日ピッカー）、`lookup_invoice_issuer`（インボイス登録確認カード・法人基本情報への相互遷移）、および `verify_counterparty`（取引先総合突合・差異ハイライト監査カード）のインタラクティブ表示。
+  - `ui://search-results/mcp-app.html`: `search_corporate_by_name` および `enrich_corporate_batch` のレスポンシブ一覧表示（状態フィルタ・`next_cursor` ページ送り・1クリックTSV出力・履歴スタックによる戻るナビゲーション・OS 文字サイズ拡大追従・`updateModelContext` 同期対応）。
+- **A2UI v1.0 宣言的 UI ペイロード（`application/a2ui+json`）**:
+  - 対話型照会ツール5種（`lookup_corporate_by_number`, `lookup_invoice_issuer`, `verify_counterparty`, `search_corporate_by_name`, `enrich_corporate_batch`）は、A2UI v1.0 公式 Basic Catalog（標準18コンポーネントのみ）に準拠した宣言的 UI メッセージ配列 `[createSurface, updateComponents, updateDataModel]` を `content[1]` の EmbeddedResource（`mimeType: "application/a2ui+json"`, `uri: "a2ui://houjin-bangou/<workflow>/<surfaceId>"`）として返却します。
+  - UI を描画しない CLI やヘッドレスクライアントでも、`content[0]`（要約テキスト）と `structuredContent`（構造化 JSON）だけで全ての情報を過不足なく利用できます。
 
 ---
 
