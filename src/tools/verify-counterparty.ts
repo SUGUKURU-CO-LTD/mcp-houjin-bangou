@@ -57,6 +57,7 @@ import { SearchResultItemSchema } from './search-by-name.js';
 import {
   createErrorResponse,
   createSuccessResponse,
+  createSuccessResponseWithA2ui,
   formatAttributionLine,
   INVOICE_TAX_DISCLAIMER,
   NTA_CORPORATE_HOST_ATTRIBUTION,
@@ -64,6 +65,7 @@ import {
   type ToolErrorResponse,
   type ToolSuccessResponse,
 } from '../lib/tool-response.js';
+import { buildCounterpartyCardA2ui } from '../a2ui/index.js';
 import { Result } from '../lib/result.js';
 
 const InputSchema = z
@@ -377,6 +379,24 @@ export function registerVerifyCounterpartyTool(
   const isDb =
     deps.dataSource === 'db' || (deps.dbProvider !== undefined && deps.ntaClient === undefined);
   const annotations = getToolAnnotations('verify_counterparty', isDb ? 'db' : 'web-api');
+
+  const respondWithA2ui = (
+    summary: string,
+    structured: VerifyCounterpartyOutput,
+    traceId: string,
+  ): ToolSuccessResponse<VerifyCounterpartyOutput> => {
+    try {
+      const a2uiResource = buildCounterpartyCardA2ui(structured);
+      return createSuccessResponseWithA2ui(summary, structured, a2uiResource);
+    } catch (err) {
+      deps.logger.error('a2ui_build_failed', {
+        tool: 'verify_counterparty',
+        error_type: err instanceof Error ? err.name : 'unknown_error',
+        trace_id: traceId,
+      });
+      return createSuccessResponse(summary, structured);
+    }
+  };
 
   registerAppTool(
     server,
@@ -715,7 +735,7 @@ export function registerVerifyCounterpartyTool(
           duration_ms: Math.round(performance.now() - startTime),
           trace_id: trace.traceContext.traceId,
         });
-        return createSuccessResponse(buildSummaryText(output), output);
+        return respondWithA2ui(buildSummaryText(output), output, trace.traceContext.traceId);
       }
 
       // 3b. 人格のない社団等・法人番号を持たない外国法人等（kind === '2': business_type === 'other' または非法人番号形式の 'corporation'）かつ corporate_number 未指定時は invoice 公表名称・所在地と比較
@@ -827,7 +847,7 @@ export function registerVerifyCounterpartyTool(
           duration_ms: Math.round(performance.now() - startTime),
           trace_id: trace.traceContext.traceId,
         });
-        return createSuccessResponse(buildSummaryText(output), output);
+        return respondWithA2ui(buildSummaryText(output), output, trace.traceContext.traceId);
       }
 
       // 3c. DB モードで非法人 T番号が not_found かつ corporate_number 未指定で明確な法人格キーワードがない場合:
@@ -906,7 +926,7 @@ export function registerVerifyCounterpartyTool(
           duration_ms: Math.round(performance.now() - startTime),
           trace_id: trace.traceContext.traceId,
         });
-        return createSuccessResponse(buildSummaryText(output), output);
+        return respondWithA2ui(buildSummaryText(output), output, trace.traceContext.traceId);
       }
 
       // 4. 法人の照会・特定ヘルパー（DB / Web-API 両対応）
@@ -1617,7 +1637,7 @@ export function registerVerifyCounterpartyTool(
         trace_id: trace.traceContext.traceId,
       });
 
-      return createSuccessResponse(buildSummaryText(output), output);
+      return respondWithA2ui(buildSummaryText(output), output, trace.traceContext.traceId);
     },
   );
 }

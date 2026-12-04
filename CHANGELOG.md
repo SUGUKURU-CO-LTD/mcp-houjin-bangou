@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-04
+
+### Added
+
+- **A2UI v1.0（Agent-to-User Interface）宣言的 UI ペイロードの標準サポート**:
+  - 対話型照会ツール5種（`lookup_corporate_by_number`, `lookup_invoice_issuer`, `verify_counterparty`, `search_corporate_by_name`, `enrich_corporate_batch`）の成功応答に、既存の要約テキスト（`content[0]`）・構造化出力（`structuredContent`）・MCP Apps HTML UI（`ui://...`）との完全な後方互換性を維持したまま、A2UI v1.0 公式 Basic Catalog（`https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`、標準18コンポーネントのみ使用）準拠の宣言的 UI ペイロード（`[createSurface, updateComponents, updateDataModel]`）を `content[1]`（`type: 'resource'`, `mimeType: 'application/a2ui+json'`, `uri: 'a2ui://houjin-bangou/<workflow>/<surfaceId>'`）として併設。
+  - 本番 `dependencies` の追加ゼロで Zod 実行時検証・UAX #31 識別子検査・コンポーネント循環グラフ検査・JSON Pointer バインディング検証を実装し、万一の生成例外時も既存レスポンスへ安全にフォールバック。
+
+### Security & Compliance
+
+- **A2UI データモデルにおける個人事業者 PII 非保持・非露出の徹底**:
+  - `lookup_invoice_issuer` および `verify_counterparty` の A2UI サーフェス／データモデルにおいても、個人事業者（`individual`）および人格区分不明（`unknown`）の氏名・屋号・所在地・国内外区分を一切含めず、PII 非ログ化を維持。
+- **開発依存関係 `minimatch` の脆弱性対応（GHSA-cf2h-pxjq-68xw / GHSA-c859-jr93-m5j4 / GHSA-hqmv-qgp3-jx75）**:
+  - ワークスペース `overrides` を `minimatch@11.0.10` へ更新し、`pnpm audit` 全深刻度で脆弱性ゼロを達成。
+
 ## [1.3.0] - 2026-12-03
 
 ### Added

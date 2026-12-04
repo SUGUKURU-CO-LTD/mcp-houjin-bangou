@@ -23,11 +23,13 @@ import {
 import { getToolAnnotations, type DataSourceMode } from '../domain/tool-annotations.js';
 import {
   createSuccessResponse,
+  createSuccessResponseWithA2ui,
   createErrorResponse,
   formatAttributionLine,
   type ToolSuccessResponse,
   type ToolErrorResponse,
 } from '../lib/tool-response.js';
+import { buildInvoiceCardA2ui } from '../a2ui/index.js';
 import type {
   DbInvoiceDataProvider,
   InvoiceCountryCategory,
@@ -381,7 +383,19 @@ export function registerLookupInvoiceIssuerTool(
         tax_disclaimer: val.tax_disclaimer,
       };
 
-      return createSuccessResponse(summaryText, structuredContent);
+      try {
+        const a2uiResource = buildInvoiceCardA2ui(structuredContent, {
+          referenceDate: reference_date,
+        });
+        return createSuccessResponseWithA2ui(summaryText, structuredContent, a2uiResource);
+      } catch (err) {
+        deps.logger.error('a2ui_build_failed', {
+          tool: 'lookup_invoice_issuer',
+          error_type: err instanceof Error ? err.name : 'unknown_error',
+          trace_id: trace.traceContext.traceId,
+        });
+        return createSuccessResponse(summaryText, structuredContent);
+      }
     },
   );
 }

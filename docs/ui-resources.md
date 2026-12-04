@@ -1,6 +1,6 @@
-# UI Resources (MCP Apps)
+# UI Resources (MCP Apps & A2UI v1.0)
 
-MCP Apps (`io.modelcontextprotocol/ui`, `@modelcontextprotocol/ext-apps`) は、ツールが返す `structuredContent` に重ねる双方向インタラクティブ表示層として実装されている。UI 非対応（ヘッドレス / CLI）のクライアントでも `content` と `structuredContent` のみで全機能が完結する。
+本サーバーは、ツールが返す `structuredContent` に重ねるプレゼンテーション層として **MCP Apps HTML UI**（`io.modelcontextprotocol/ui`, `@modelcontextprotocol/ext-apps`）と **A2UI v1.0 宣言的 UI**（`application/a2ui+json`, Basic Catalog）の双方をサポートしている。UI 非対応（ヘッドレス / CLI）のクライアントでも `content[0]` と `structuredContent` のみで全機能が完結する。
 
 ## 目的
 
@@ -10,25 +10,30 @@ UI は独自の業務判定や税務判断を持たず、ツールの公表事�
 flowchart LR
   LookupCorp["lookup_corporate_by_number"]
   LookupInv["lookup_invoice_issuer"]
+  VerifyCp["verify_counterparty"]
   SearchCorp["search_corporate_by_name"]
-  CorporateCard["ui://corporate-card/mcp-app.html"]
-  SearchResults["ui://search-results/mcp-app.html"]
+  EnrichBatch["enrich_corporate_batch"]
+  CorporateCard["ui://corporate-card/mcp-app.html + a2ui://"]
+  SearchResults["ui://search-results/mcp-app.html + a2ui://"]
   User["User reviews & drills down"]
 
   LookupCorp --> CorporateCard
   LookupInv --> CorporateCard
+  VerifyCp --> CorporateCard
   SearchCorp --> SearchResults
+  EnrichBatch --> SearchResults
   CorporateCard <--> SearchResults
   CorporateCard --> User
   SearchResults --> User
 ```
 
-## Resources
+## Resources & A2UI Surfaces
 
-| URI | 用途 | 接続 Tool |
+| URI / 形式 | 用途 | 接続 Tool |
 |---|---|---|
-| `ui://corporate-card/mcp-app.html` | 単一法人の詳細カード・適格請求書発行事業者照会カード | `lookup_corporate_by_number`, `lookup_invoice_issuer` |
-| `ui://search-results/mcp-app.html` | 法人名検索結果の一覧表（フィルタ・ページ送り対応） | `search_corporate_by_name` |
+| `ui://corporate-card/mcp-app.html` | 単一法人の詳細カード・適格請求書発行事業者照会カード・取引先総合突合監査カード | `lookup_corporate_by_number`, `lookup_invoice_issuer`, `verify_counterparty` |
+| `ui://search-results/mcp-app.html` | 法人名検索結果・一括名寄せ結果の一覧表（フィルタ・ページ送り・TSV出力対応） | `search_corporate_by_name`, `enrich_corporate_batch` |
+| `a2ui://houjin-bangou/<workflow>/<surfaceId>` (`application/a2ui+json`) | A2UI v1.0 Basic Catalog 準拠の宣言的 UI ペイロード（`[createSurface, updateComponents, updateDataModel]`、`content[1]` に併設） | 上記対話型ツール5種すべて |
 
 ## Resource & Tool Metadata
 
