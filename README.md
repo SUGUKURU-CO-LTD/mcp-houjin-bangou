@@ -6,6 +6,7 @@
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=houjin-bangou&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp%22%7D)
 [![ChatGPT Plugin](https://img.shields.io/badge/ChatGPT-Plugin_Live-10A37F?logo=openai&logoColor=white)](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2)
 [![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-jp.co.sugu--kuru-1F4E79)](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou)
+[![Glama MCP](https://img.shields.io/badge/Glama-MCP_Server-6366F1)](https://glama.ai/mcp/servers/SUGUKURU-CO-LTD/mcp-houjin-bangou)
 [![npm version](https://img.shields.io/npm/v/@sugukuru/mcp-houjin-bangou.svg)](https://www.npmjs.com/package/@sugukuru/mcp-houjin-bangou)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/actions/workflows/ci.yml/badge.svg)](https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/actions/workflows/ci.yml)
@@ -34,6 +35,8 @@ Connect immediately to **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** (all 7 tools
   1. Open **Settings** → **Connectors** (or **Apps & Connectors**) → **Add Custom Connector**.
   2. Enter Server URL: `https://houjin.mcp.sugu-kuru.co.jp/mcp` (no authentication required).
   3. Start asking about any Japanese company name, 13-digit corporate number, or `T`+13-digit invoice number!
+- **Glama (Inspect & Test Online)**:
+  Browse tools, inspect the TDQS quality score, or test the server online with MCP Inspector via the [Glama MCP Server listing](https://glama.ai/mcp/servers/SUGUKURU-CO-LTD/mcp-houjin-bangou) and [Glama MCP Connector](https://glama.ai/mcp/connectors/jp.co.sugu-kuru/mcp-houjin-bangou).
 
 ---
 

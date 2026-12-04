@@ -1,0 +1,17 @@
+# Goose (aaif-goose/goose) Extension Configuration
+# Add this under `extensions:` in:
+#   macOS / Linux: ~/.config/goose/config.yaml
+#   Windows:       %APPDATA%\Block\goose\config\config.yaml
+#
+# Note: Goose has retired new third-party PRs to its static servers.json in favor of the
+# Official MCP Registry (`jp.co.sugu-kuru/mcp-houjin-bangou`), which is already published.
+# Using the hosted Streamable HTTP endpoint below requires zero API keys and supports MCP Apps UI (`ui://`).
+
+extensions:
+  houjin-bangou:
+    name: Japan Corporate & Invoice Check (houjin-bangou)
+    description: Zero-auth MCP App for Japanese Corporate Numbers (13-digit) & JCT Invoice (T-number) verification via NTA public bulk data
+    type: streamable_http
+    uri: https://houjin.mcp.sugu-kuru.co.jp/mcp
+    enabled: true
+    timeout: 300
