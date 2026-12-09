@@ -9,15 +9,20 @@
 
 ### 1.1 クライアントと MCP Apps UI の対応状況（v1.1 アーキテクチャ）
 - **本 MCP サーバーは、MCP Apps UI（`ui://...` リソース）に対応したクライアントにおいて、単一ファイル共有バンドル（`dist/ui/mcp-app.html`）から生成される 2 つのインタラクティブ UI リソースを提供します。**
-  - `ui://corporate-card/mcp-app.html`: `lookup_corporate_by_number`（法人詳細カード）および `lookup_invoice_issuer`（適格請求書発行事業者カード）の双方に対応。法人カードからのワンクリック・インボイス照合、基準日（`reference_date`）再確認、合併時の承継先法人ドリルダウン、取引先マスタ用 TSV 一括コピー機能を備えます。
-  - `ui://search-results/mcp-app.html`: `search_corporate_by_name`（法人名検索結果テーブル）に対応。状態フィルタ、カーソルによる次ページ取得、クリックによる詳細カード遷移・戻るナビゲーションを備えます。
+  - `ui://corporate-card/mcp-app.html`: `lookup_corporate_by_number`（法人詳細カード）、`lookup_invoice_issuer`（適格請求書発行事業者カード）、および `verify_counterparty`（1ショット取引先突合監査カード）に対応。法人カードからのワンクリック・インボイス照合、基準日（`reference_date`）再確認、合併時の承継先法人ドリルダウン、取引先マスタ用 TSV 一括コピー機能を備えます。
+  - `ui://search-results/mcp-app.html`: `search_corporate_by_name`（法人名検索結果テーブル）および `enrich_corporate_batch`（最大 20 社の法人マスタ一括名寄せ一覧表）に対応。状態フィルタ、1クリック TSV 出力、カーソルによる次ページ取得、クリックによる詳細カード遷移・戻るナビゲーションを備えます。
 - 同時に、UI を表示できないクライアント（CLI、ターミナル、SDK によるスクリプト連携等）であっても、`content`（要約テキスト）と `structuredContent`（構造化 JSON）のみで各ツールの主たる目的が確実に果たせるヘッドレスフォールバック設計を実証済みです（`tests/integration/ui-fallback-and-headless.test.ts` で検証）。
 
-### 1.2 提出資料としての目的
-1. **Claude Connectors Directory / OpenAI ChatGPT Apps Directory 審査用**:
-   - ツール呼び出し結果としてインタラクティブ UI が安全（厳格な SHA-256 CSP Hash 適用・外部通信遮断・`openai/widgetCSP` 宣言）に描画されることを審査員に示す。
-   - プロンプトワークフロー（`company-master-record` / `invoice-verification-check` 等）を通じて、エージェントが的確にツールを呼び出し、ユーザーが確認・操作できる一連の流れを示す。
-2. **README / 利用者向けガイド用**:
+### 1.2 提出資料としての目的とディレクトリ別フォーマット要件（重要）
+1. **Claude Connectors Directory (`claude.ai/directory/manage`) カルーセル画像審査用**:
+   - **厳格な公式切り抜き基準（`claude.com/docs/connectors/building/submission` 準拠）**:
+     - **フォーマット**: PNG のみ（GIF や動画は不可）
+     - **解像度**: **横幅 1000px 以上** 必須
+     - **枚数**: **3〜5 枚**
+     - **切り抜き範囲（最重要）**: **アプリの UI レスポンス（カード／テーブル描画領域）のみを切り抜くこと。ユーザーの入力プロンプト吹き出しを画像内に含めてはならない**（プロンプト文はポータルの **Paired prompt** 欄に別テキストとして登録します。プロンプト吹き出し入りのチャット全体キャプチャは `Changes requested` の原因になります）。
+2. **OpenAI ChatGPT Apps Directory 審査用**:
+   - ツール呼び出し結果としてインタラクティブ UI が安全（厳格な SHA-256 CSP Hash 適用・外部通信遮断・`openai/widgetCSP` 宣言）に描画されること、およびエンドツーエンドの動画ウォークスルー（1〜2 分）を審査員に示す。
+3. **README / 利用者向けガイド用**:
    - 導入検討者が一目で機能と利用価値を把握できる視覚的証跡を提供する。
 
 ---
@@ -60,7 +65,7 @@
 ## 4. 撮影手順（ステップ・バイ・ステップ）
 
 ### ステップ 1: 本番エンドポイント確認（またはローカル事前ビルド）
-本番ホスト版（`https://houjin.mcp.sugu-kuru.co.jp/mcp`）を使用して撮影することを推奨します（573 万件の法人データ＋インボイス公表データが最新同期済みのため、`lookup_invoice_issuer` を含む全 5 ツールが動作します）。
+本番ホスト版（`https://houjin.mcp.sugu-kuru.co.jp/mcp`）を使用して撮影することを推奨します（573 万件の法人データ＋インボイス公表データが最新同期済みのため、`lookup_invoice_issuer`・`verify_counterparty`・`enrich_corporate_batch` を含む全 7 ツールが動作します）。
 
 ローカル環境でアセットを事前検証・再ビルドする場合は以下を実行します：
 
@@ -91,7 +96,7 @@ pnpm build
    }
    ```
    ※ローカル開発サーバー（`pnpm build && pnpm start`）を使う場合は URL を `http://localhost:3001/mcp` に差し替えてください。
-3. ツール一覧に全 5 ツール（`lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`, `validate_corporate_number`, `normalize_company_name`）が表示されることを確認します。
+3. ツール一覧に全 7 ツール（`lookup_corporate_by_number`, `search_corporate_by_name`, `lookup_invoice_issuer`, `verify_counterparty`, `enrich_corporate_batch`, `validate_corporate_number`, `normalize_company_name`）が表示されることを確認します。
 4. チャット欄で以下を実行してキャプチャします：
    - **画面 1（Active カード）**:
      > 「法人番号 9340001026142 の法人情報を照会してください。」

@@ -114,6 +114,15 @@ export const INVOICE_TAX_DISCLAIMER =
   '本ツールが提供する情報は公表データの客観的事実の確認に限られ、税理士法第2条に定める税務相談・仕入税額控除の可否等の税務上の判断は行いません。';
 
 /**
+ * ローカル実行（--stdio 等）で NTA_APPLICATION_ID / DATABASE_URL 未設定時の案内メッセージ
+ */
+export const MISSING_NTA_CLIENT_MESSAGE =
+  '国税庁 Web-API アプリケーション ID（環境変数 NTA_APPLICATION_ID）が設定されていません。ローカルの web-api モードで法人照会を行うには NTA_APPLICATION_ID を設定するか、認証不要のホスト版（https://houjin.mcp.sugu-kuru.co.jp/mcp）をご利用ください。';
+
+export const MISSING_DB_PROVIDER_MESSAGE =
+  '公表データ用 PostgreSQL プロバイダー（環境変数 DATABASE_URL）が初期化されていません。DATA_SOURCE=db モードでは DATABASE_URL を設定するか、認証不要のホスト版（https://houjin.mcp.sugu-kuru.co.jp/mcp）をご利用ください。';
+
+/**
  * ホスト版の出典表示は、値そのものが「出典：」で始まるので、見出しを重ねない。出典の文字列は変えない。
  */
 export function formatAttributionLine(attribution: string): string {

@@ -18,7 +18,7 @@
 ## イメージのビルド
 
 ```bash
-docker build -t mcp-houjin-bangou:v1.1.1 .
+docker build -t mcp-houjin-bangou:v1.4.0 .
 ```
 
 ## 実行例
@@ -29,26 +29,26 @@ docker build -t mcp-houjin-bangou:v1.1.1 .
 docker run --rm -p 3001:8080 \
   -e DATA_SOURCE=web-api \
   -e NTA_APPLICATION_ID="YOUR_APPLICATION_ID" \
-  mcp-houjin-bangou:v1.1.1
+  mcp-houjin-bangou:v1.4.0
 ```
 
 ※ `DATA_SOURCE=web-api` モードでは法人番号ツールが動作します（`lookup_invoice_issuer` を使用する場合は下記の PostgreSQL `db` モードを使用してください）。
 
-### 2. PostgreSQL DB モードで起動（全 5 ツール対応）
+### 2. PostgreSQL DB モードで起動（全 7 ツール対応）
 
 ```bash
 docker run --rm -p 3001:8080 \
   -e DATA_SOURCE=db \
   -e DATABASE_URL="postgresql://houjin_reader:PASSWORD@host.docker.internal:5432/corp_check" \
-  -e ALLOWED_ORIGINS="https://claude.ai,https://claude.com,https://chatgpt.com,https://platform.openai.com" \
-  mcp-houjin-bangou:v1.1.1
+  -e ALLOWED_ORIGINS="https://claude.ai,https://claude.com,https://*.claudemcpcontent.com,https://chatgpt.com,https://platform.openai.com" \
+  mcp-houjin-bangou:v1.4.0
 ```
 
 ## ヘルスチェック確認
 
 ```bash
 curl -fsS http://localhost:3001/health
-# => {"status":"ok","version":"1.1.1","nta_api_version":"Ver.4.0",...}
+# => {"status":"ok","version":"1.4.0","nta_api_version":"Ver.4.0",...}
 ```
 
 ## 本番環境への展開

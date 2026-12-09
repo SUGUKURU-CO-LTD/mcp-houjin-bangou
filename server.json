@@ -51,6 +51,41 @@
           "isSecret": true
         }
       ]
+    },
+    {
+      "registryType": "npm",
+      "identifier": "@sugukuru/mcp-houjin-bangou",
+      "version": "1.4.0",
+      "runtimeHint": "npx",
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "--stdio"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DATA_SOURCE",
+          "description": "Data source mode: 'web-api' (default local NTA Web-API) or 'db' (PostgreSQL bulk dataset; required for lookup_invoice_issuer).",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "NTA_APPLICATION_ID",
+          "description": "National Tax Agency Corporate Number Web-API Application ID (required for online corporate lookups when DATA_SOURCE=web-api).",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "DATABASE_URL",
+          "description": "PostgreSQL 16 connection URL (required when DATA_SOURCE=db).",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
     }
   ]
 }

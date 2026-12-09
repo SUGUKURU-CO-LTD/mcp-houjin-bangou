@@ -60,6 +60,8 @@ import {
   createSuccessResponseWithA2ui,
   formatAttributionLine,
   INVOICE_TAX_DISCLAIMER,
+  MISSING_DB_PROVIDER_MESSAGE,
+  MISSING_NTA_CLIENT_MESSAGE,
   NTA_CORPORATE_HOST_ATTRIBUTION,
   NTA_CORPORATE_WEB_API_ATTRIBUTION,
   type ToolErrorResponse,
@@ -228,7 +230,7 @@ export type VerifyCounterpartyInput = z.infer<typeof InputSchema>;
 export type VerifyCounterpartyOutput = z.infer<typeof VerifyCounterpartyOutputSchema>;
 
 const DESCRIPTION =
-  '受領した請求書・見積書・契約書に記載された取引先1件の情報（商号・所在地・法人番号・適格請求書登録番号T+13桁・取引基準日）を受け取り、国税庁公表データ上の正式商号（75字種旧字体・前後株・全銀カナ・英語商号対応）・本店所在地（丁目番地漢数字正規化・hihyoji注記対応）・法人の存続/閉鎖/合併承継関係・基準日時点のT番号登録有効性を1ショットで突合し、客観的な差異一覧を返します。個人事業者の氏名・住所・国内外区分は保持・返却せず、仕入税額控除の可否等の税務判断は行いません（1件ずつの確認専用）。 / One-shot KYB & AP counterparty verification for a single vendor: cross-checks company name (kanji variants, prefix/suffix kabu, Zengin kana, English name), Japanese address, active/closed status, merger predecessor/successor lineage, and JCT T-number validity on reference_date using public NTA data (sole-proprietor PII masked; objective facts only, no tax advice).';
+  "請求書・契約書1件の取引先情報（商号・所在地・法人番号・T番号・取引基準日）を国税庁公表データと1ショットで突合します。One-shot KYB & AP audit for a single Japanese counterparty: pass at least one of name, corporate_number, or registration_number (plus optional address and reference_date) to cross-check official name (75 kanji variants, prefix/suffix kabu, Zengin kana, English name), address (kanji block numerals and hihyoji flag), active/closed status, merger predecessor/successor lineage, and JCT T-number validity on reference_date (auto-deriving 'T'+corporate_number for corporations in DB mode when registration_number is omitted). Masks sole-proprietor PII to null, provides objective public facts only (no tax advice), and returns INVALID_INPUT on malformed numbers/dates or DATA_UNAVAILABLE for non-corporate T-numbers without DB.";
 
 export interface VerifyCounterpartyDeps {
   ntaClient?: NtaClient;
@@ -548,18 +550,6 @@ export function registerVerifyCounterpartyTool(
         sanitizedName !== null && hasExplicitCorporateKeyword(sanitizedName);
 
       // 2. 非法人 T番号のプライバシー保護ゲート（インボイスDB未接続時は個人名を /4/name や部分一致検索へ流さない）
-      if (!isDb && !deps.ntaClient) {
-        return createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized');
-      }
-      if (isDb && !deps.dbProvider) {
-        deps.logger.error('tool_access', {
-          tool: 'verify_counterparty',
-          duration_ms: Math.round(performance.now() - startTime),
-          error_type: 'INTERNAL_ERROR',
-          trace_id: trace.traceContext.traceId,
-        });
-        return createErrorResponse('INTERNAL_ERROR', 'Database provider is not initialized');
-      }
       if (
         (!isDb || !deps.invoiceDbProvider) &&
         normalizedRegNum !== null &&
@@ -578,6 +568,18 @@ export function registerVerifyCounterpartyTool(
           'DATA_UNAVAILABLE',
           '法人番号以外のインボイス登録番号（個人事業者・人格のない社団等）の照会にはインボイス公表データ取込済みの DATA_SOURCE=db またはホスト版（https://houjin.mcp.sugu-kuru.co.jp/mcp）をご利用ください（個人情報保護のため外部 Web-API への氏名検索送信は行いません）。',
         );
+      }
+      if (!isDb && !deps.ntaClient) {
+        return createErrorResponse('DATA_UNAVAILABLE', MISSING_NTA_CLIENT_MESSAGE);
+      }
+      if (isDb && !deps.dbProvider) {
+        deps.logger.error('tool_access', {
+          tool: 'verify_counterparty',
+          duration_ms: Math.round(performance.now() - startTime),
+          error_type: 'DATA_UNAVAILABLE',
+          trace_id: trace.traceContext.traceId,
+        });
+        return createErrorResponse('DATA_UNAVAILABLE', MISSING_DB_PROVIDER_MESSAGE);
       }
 
       const findings: string[] = [];

@@ -31,6 +31,8 @@ import {
   createSuccessResponse,
   createSuccessResponseWithA2ui,
   createErrorResponse,
+  MISSING_DB_PROVIDER_MESSAGE,
+  MISSING_NTA_CLIENT_MESSAGE,
   NTA_CORPORATE_WEB_API_ATTRIBUTION,
   formatAttributionLine,
   type ToolSuccessResponse,
@@ -43,7 +45,9 @@ const InputSchema = z
     corporate_number: z
       .string()
       .regex(/^[0-9]{13}$/, '13桁の半角数字を指定してください')
-      .describe("13-digit Japanese national corporate number (digits only, e.g., '9340001026142')"),
+      .describe(
+        "13-digit Japanese national corporate number as half-width digits only (e.g., '9340001026142'); strip hyphens, spaces, or any leading 'T' from JCT invoice numbers before calling",
+      ),
   })
   .strict();
 
@@ -123,7 +127,7 @@ export type LookupByNumberInput = z.infer<typeof InputSchema>;
 export type LookupByNumberOutput = z.infer<typeof OutputSchema>;
 
 const DESCRIPTION_JA =
-  "13桁の法人番号を指定して、国税庁が公表している法人の基本3情報（名称・所在地・法人番号）と、英語表記・英語所在地・法人種別・指定年月日・更新年月日・直近の変更年月日および公表処理区分・閉鎖の有無（合併等がある場合は承継先法人番号を含む）を返します。データの時点を併せて返します。 / Look up a Japanese corporation's published NTA details (official name, English name/address, location, legal type, assignment/update/change dates, latest process code/label, active/closed status, and merger successor number) by its 13-digit corporate number.";
+  '13桁の法人番号から国税庁公表の法人情報（存続・閉鎖・合併承継先を含む）を1件照会します。Retrieve a single Japanese corporation (active or closed, with merger successor number and dataset snapshot date) from National Tax Agency public data by 13-digit corporate_number. Rejects Modulo-9 checksum mismatches locally as INVALID_INPUT without network calls; returns NOT_FOUND if unassigned or unpublished (process 99), and RATE_LIMITED on quota limits. Use validate_corporate_number for offline checksum-only checks, search_corporate_by_name when the number is unknown, verify_counterparty to cross-check invoice/contract fields, or enrich_corporate_batch for 2-20 corporations.';
 
 export interface LookupByNumberDeps {
   ntaClient?: NtaClient;
@@ -331,10 +335,10 @@ export function registerLookupByNumberTool(server: McpServer, deps: LookupByNumb
           deps.logger.error('tool_access', {
             tool: 'lookup_corporate_by_number',
             duration_ms: Math.round(performance.now() - startTime),
-            error_type: 'INTERNAL_ERROR',
+            error_type: 'DATA_UNAVAILABLE',
             trace_id: trace.traceContext.traceId,
           });
-          return createErrorResponse('INTERNAL_ERROR', 'Database provider is not initialized');
+          return createErrorResponse('DATA_UNAVAILABLE', MISSING_DB_PROVIDER_MESSAGE);
         }
 
         const dbResult = await deps.dbProvider.lookupByNumber(corporate_number);
@@ -406,7 +410,7 @@ export function registerLookupByNumberTool(server: McpServer, deps: LookupByNumb
 
       // ローカル版 (国税庁 Web-API 直接呼出) モード
       if (!deps.ntaClient) {
-        return createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized');
+        return createErrorResponse('DATA_UNAVAILABLE', MISSING_NTA_CLIENT_MESSAGE);
       }
 
       let apiResult: Awaited<ReturnType<NtaClient['lookupByNumber']>>;

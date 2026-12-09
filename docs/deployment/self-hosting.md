@@ -56,7 +56,7 @@ LOG_LEVEL=info
 PORT=3001
 NODE_ENV=production
 TRUST_PROXY=1
-ALLOWED_ORIGINS=https://claude.ai,https://claude.com,https://chatgpt.com,https://platform.openai.com
+ALLOWED_ORIGINS=https://claude.ai,https://claude.com,https://*.claudemcpcontent.com,https://chatgpt.com,https://platform.openai.com
 ```
 
 ## プロセス監視とログ
@@ -124,7 +124,7 @@ server {
 ```bash
 cd /opt/mcp-houjin-bangou
 git fetch --tags
-git checkout v1.1.1  # 対象バージョンタグ
+git checkout v1.4.0  # 対象バージョンタグ
 pnpm install --frozen-lockfile
 pnpm build
 sudo systemctl restart mcp-houjin-bangou

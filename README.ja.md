@@ -2,6 +2,7 @@
 
 > **国税庁の法人番号公表データおよび適格請求書発行事業者（インボイス）公表データを照会・検証できる MCP (Model Context Protocol) サーバー。**
 
+[![Add to Claude](https://img.shields.io/badge/Claude-Add_Connector-D97757?logo=claude&logoColor=white)](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=%E6%B3%95%E4%BA%BA%E3%83%BB%E5%8F%96%E5%BC%95%E5%85%88%E3%83%BB%E3%82%A4%E3%83%B3%E3%83%9C%E3%82%A4%E3%82%B9%E7%85%A7%E4%BC%9A&connectorUrl=https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp)
 [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_MCP_Server-111111?logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=houjin-bangou&config=eyJ1cmwiOiJodHRwczovL2hvdWppbi5tY3Auc3VndS1rdXJ1LmNvLmpwL21jcCJ9)
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=houjin-bangou&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp%22%7D)
 [![ChatGPT Plugin](https://img.shields.io/badge/ChatGPT-Plugin_Live-10A37F?logo=openai&logoColor=white)](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2)
@@ -21,20 +22,23 @@
 
 エンドポイント **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** を追加するだけで、全7ツール・4プロンプト・インタラクティブ MCP Apps UI を即座に利用できます（[Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou) に `jp.co.sugu-kuru/mcp-houjin-bangou` として公開中）。
 
-- **ChatGPT（公開プラグイン）**:
-  [ChatGPT プラグインページ（Japan Company & Invoice Check）](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2) からワンクリックで接続できます（認証不要）。
-- **Claude Code（1行コマンド）**:
+- **Claude.ai / Claude Desktop / Cowork（ワンクリック・カスタムコネクタ追加）**:
+  [**Claude に「法人・取引先・インボイス照会」を追加**](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=%E6%B3%95%E4%BA%BA%E3%83%BB%E5%8F%96%E5%BC%95%E5%85%88%E3%83%BB%E3%82%A4%E3%83%B3%E3%83%9C%E3%82%A4%E3%82%B9%E7%85%A7%E4%BC%9A&connectorUrl=https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp)（Team / Enterprise 組織オーナーによる一括導入は [**組織コネクタ追加リンク**](https://claude.ai/admin-settings/connectors?modal=add-custom-connector&connectorName=%E6%B3%95%E4%BA%BA%E3%83%BB%E5%8F%96%E5%BC%95%E5%85%88%E3%83%BB%E3%82%A4%E3%83%B3%E3%83%9C%E3%82%A4%E3%82%B9%E7%85%A7%E4%BC%9A&connectorUrl=https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp)）を開いて確認するだけで即座に接続できます（認証不要）。
+- **Claude Code（プラグイン一式またはリモート MCP 1行コマンド）**:
   ```bash
+  # 方法A（推奨）: プラグイン一式（MCPコネクタ + 業務スキル4種 + kyb-auditor サブエージェント）を導入
+  claude plugin install houjin-bangou --marketplace SUGUKURU-CO-LTD/mcp-houjin-bangou
+
+  # 方法B: リモート MCP サーバー単体を追加
   claude mcp add --transport http houjin-bangou https://houjin.mcp.sugu-kuru.co.jp/mcp
   ```
-- **Google Antigravity (AGY)**:
+- **ChatGPT（公開プラグイン）**:
+  [ChatGPT プラグインページ（Japan Company & Invoice Check）](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2) からワンクリックで接続できます（認証不要）。
+- **Google Antigravity (AGY) / Gemini CLI**:
   ```bash
   agy plugin install https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou
+  gemini extensions install https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou
   ```
-- **Claude Desktop / Claude.ai / ChatGPT（カスタムコネクタ GUI 3ステップ）**:
-  1. **設定（Settings）** → **コネクタ（Connectors）** → **カスタムコネクタを追加** を開く。
-  2. リモート MCP サーバー URL に `https://houjin.mcp.sugu-kuru.co.jp/mcp` を入力して保存（認証不要）。
-  3. チャットで「鹿児島県のスグクル株式会社の法人番号とインボイス登録状況を教えて」「請求書の T9340001026142 が 2026-10-01 時点で有効か確認して」と話しかけるだけ！
 - **Glama（ツール一覧・オンラインテスト）**:
   [Glama MCP Server](https://glama.ai/mcp/servers/SUGUKURU-CO-LTD/mcp-houjin-bangou) および [Glama MCP Connector](https://glama.ai/mcp/connectors/jp.co.sugu-kuru/mcp-houjin-bangou) から、全ツールの仕様確認・TDQS スコア閲覧・MCP Inspector によるオンライン試用が可能です。
 
@@ -62,15 +66,18 @@ Claude、ChatGPT、Cursor、Google Antigravity、VS Code Copilot などの MCP �
 - 利用者側での API キー取得は不要であり、実行時に国税庁 Web-API のアプリケーション ID を使用しません。
 - `/mcp` エンドポイントへの `Origin` ヘッダ許可リスト検証、接続元 IP アドレス単位のレート制限（`Retry-After` 付与）、およびデータベースの 3 ロール権限分離（`houjin_admin` / `houjin_ingest` / `houjin_reader`）を備えています。
 
-### 2. ローカル実行 / セルフホストモード（HTTP）
+### 2. ローカル実行 / セルフホストモード（Streamable HTTP または単一プロセス STDIO）
 
-- 利用者自身の環境でローカル Streamable HTTP サーバー（既定ポート `3001`）を起動し、以下のいずれかで利用できます：
+- 利用者自身の環境で **ローカル Streamable HTTP サーバー**（既定ポート `3001`）または **単一プロセス STDIO サーバー**（`--stdio` 引数または `MCP_TRANSPORT=stdio`）として起動し、以下のいずれかで利用できます：
   - **国税庁 Web-API モード（`DATA_SOURCE=web-api`、既定）**: 利用者自身が取得した `NTA_APPLICATION_ID` を使って法人番号の照会・検索・法人情報側の突合およびバッチ名寄せを行います。※ インボイス公表データ照会（`lookup_invoice_issuer` および `verify_counterparty` のインボイス登録判定）はデータベース接続専用のため、`web-api` モードではホスト版または下記 DB モードをご利用ください。
   - **ローカル PostgreSQL モード（`DATA_SOURCE=db`）**: `npm run db:migrate`（同梱の `drizzle/` SQL マイグレーション適用）および取り込み CLI（`src/ingest/cli.ts`）で公表 CSV を投入した手元の PostgreSQL 16（`DATABASE_URL`）に接続し、全7ツールをローカル運用できます。
 
 ```bash
-# 国税庁 Web-API モードで起動（既定ポート: 3001）
+# 国税庁 Web-API モード（HTTP サーバーとして起動、既定ポート: 3001）
 NTA_APPLICATION_ID="あなたのアプリケーションID" npx @sugukuru/mcp-houjin-bangou
+
+# 単一プロセス STDIO モードで起動（claude_desktop_config.json やローカル CLI クライアント向け）
+NTA_APPLICATION_ID="あなたのアプリケーションID" npx @sugukuru/mcp-houjin-bangou --stdio
 ```
 
 #### クライアント別 設定ファイル記述例
@@ -124,8 +131,22 @@ Claude Desktop ではアプリ内の **「設定 → コネクタ（Connectors�
 }
 ```
 
-##### ローカル HTTP モード（セルフホスト）
-ターミナルで上記の起動コマンドを実行したうえで、クライアント側には `http://localhost:3001/mcp` を各クライアント形式（Cursor は `"type": "streamable-http"`、Claude Code / VS Code は `"type": "http"`、`claude_desktop_config.json` は `"args": ["-y", "mcp-remote", "http://localhost:3001/mcp"]`）で設定します（※ `@sugukuru/mcp-houjin-bangou` 自体を stdio の `"command"` に指定しないでください）。詳細は [`examples/`](examples/) を参照してください。
+##### ローカル STDIO / ローカル HTTP モード（セルフホスト）
+単一プロセスの STDIO クライアント（`claude_desktop_config.json` 等）でローカル起動する場合は、`"--stdio"` 引数と `NTA_APPLICATION_ID`（または `DATA_SOURCE=db` + `DATABASE_URL`）を指定します：
+```json
+{
+  "mcpServers": {
+    "houjin-bangou-local": {
+      "command": "npx",
+      "args": ["-y", "@sugukuru/mcp-houjin-bangou", "--stdio"],
+      "env": {
+        "NTA_APPLICATION_ID": "あなたのアプリケーションID"
+      }
+    }
+  }
+}
+```
+ローカル HTTP サーバー（`http://localhost:3001/mcp`）を起動して接続する場合は、Cursor は `"type": "streamable-http"`、Claude Code / VS Code は `"type": "http"` を設定します。詳細は [`examples/`](examples/) を参照してください。
 
 ---
 

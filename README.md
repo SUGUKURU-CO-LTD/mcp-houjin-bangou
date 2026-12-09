@@ -2,6 +2,7 @@
 
 > **Model Context Protocol (MCP) server for looking up and verifying Japanese Corporate Numbers (法人番号) and Qualified Invoice Issuers (適格請求書発行事業者) published by the National Tax Agency of Japan.**
 
+[![Add to Claude](https://img.shields.io/badge/Claude-Add_Connector-D97757?logo=claude&logoColor=white)](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Japan%20Corporate%20%26%20Invoice%20Check&connectorUrl=https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp)
 [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_MCP_Server-111111?logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=houjin-bangou&config=eyJ1cmwiOiJodHRwczovL2hvdWppbi5tY3Auc3VndS1rdXJ1LmNvLmpwL21jcCJ9)
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=houjin-bangou&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp%22%7D)
 [![ChatGPT Plugin](https://img.shields.io/badge/ChatGPT-Plugin_Live-10A37F?logo=openai&logoColor=white)](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2)
@@ -21,20 +22,23 @@
 
 Connect immediately to **`https://houjin.mcp.sugu-kuru.co.jp/mcp`** (all 7 tools + 4 prompts + interactive MCP Apps UI; listed on the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=jp.co.sugu-kuru/mcp-houjin-bangou) as `jp.co.sugu-kuru/mcp-houjin-bangou`):
 
-- **ChatGPT (Published Plugin)**:
-  Open [**Japan Company & Invoice Check** on ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2) and connect with one click (no authentication required).
-- **Claude Code (1 command)**:
+- **Claude.ai / Claude Desktop / Cowork (1-Click Custom Connector)**:
+  Click [**Add Japan Corporate & Invoice Check to Claude**](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Japan%20Corporate%20%26%20Invoice%20Check&connectorUrl=https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp) (or for Team / Enterprise Organization Owners: [**Add Org-Wide Connector**](https://claude.ai/admin-settings/connectors?modal=add-custom-connector&connectorName=Japan%20Corporate%20%26%20Invoice%20Check&connectorUrl=https%3A%2F%2Fhoujin.mcp.sugu-kuru.co.jp%2Fmcp)) and confirm—no authentication required.
+- **Claude Code (Plugin + Skills + Subagent, or Direct MCP)**:
   ```bash
+  # Option A (Recommended): Install full plugin bundle (MCP connector + 4 workflow skills + kyb-auditor subagent)
+  claude plugin install houjin-bangou --marketplace SUGUKURU-CO-LTD/mcp-houjin-bangou
+
+  # Option B: Add the remote MCP server directly
   claude mcp add --transport http houjin-bangou https://houjin.mcp.sugu-kuru.co.jp/mcp
   ```
-- **Google Antigravity (AGY)**:
+- **ChatGPT (Published Plugin)**:
+  Open [**Japan Company & Invoice Check** on ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ad88b300a4c819195c181cb6cd456e2) and connect with one click (no authentication required).
+- **Google Antigravity (AGY) & Gemini CLI**:
   ```bash
   agy plugin install https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou
+  gemini extensions install https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou
   ```
-- **Claude Desktop / Claude.ai / ChatGPT (Web & Desktop UI)**:
-  1. Open **Settings** → **Connectors** (or **Apps & Connectors**) → **Add Custom Connector**.
-  2. Enter Server URL: `https://houjin.mcp.sugu-kuru.co.jp/mcp` (no authentication required).
-  3. Start asking about any Japanese company name, 13-digit corporate number, or `T`+13-digit invoice number!
 - **Glama (Inspect & Test Online)**:
   Browse tools, inspect the TDQS quality score, or test the server online with MCP Inspector via the [Glama MCP Server listing](https://glama.ai/mcp/servers/SUGUKURU-CO-LTD/mcp-houjin-bangou) and [Glama MCP Connector](https://glama.ai/mcp/connectors/jp.co.sugu-kuru/mcp-houjin-bangou).
 
@@ -62,15 +66,18 @@ An MCP server that enables Claude, ChatGPT, Cursor, Google Antigravity, VS Code 
 - Requires zero API keys for end users and does not use an NTA Web-API Application ID at runtime.
 - Enforces `/mcp` `Origin` header allowlist verification, per-IP rate limiting (`Retry-After`), and 3-role database privilege separation (`houjin_admin`, `houjin_ingest`, `houjin_reader`).
 
-### 2. Local / Self-Hosted Mode (HTTP)
+### 2. Local / Self-Hosted Mode (Streamable HTTP or Single-Process STDIO)
 
-- Runs locally as a Streamable HTTP server (default port `3001`) using either:
+- Runs locally either as a **stateless Streamable HTTP server** (default port `3001`) or as a **single-process STDIO server** (`--stdio` flag or `MCP_TRANSPORT=stdio`), using either:
   - **NTA Web-API mode (`DATA_SOURCE=web-api`, default)**: Uses your own NTA Web-API Application ID (`NTA_APPLICATION_ID`) for corporate number lookups, searches, corporate-side `verify_counterparty`, and `enrich_corporate_batch`. Note that Qualified Invoice Issuer (`T`+13-digit) database verification (`lookup_invoice_issuer` and invoice status in `verify_counterparty`) is not available in `web-api` mode (`DATA_UNAVAILABLE`) and requires `DATA_SOURCE=db` or the Hosted Edition.
-  - **Local PostgreSQL mode (`DATA_SOURCE=db`)**: Connects to your own PostgreSQL 16 database (`DATABASE_URL`) migrated via `npx @sugukuru/mcp-houjin-bangou` (`npm run db:migrate`) and populated via the bundled ingestion CLI (`src/ingest/cli.ts`), enabling all 7 tools locally.
+  - **Local PostgreSQL mode (`DATA_SOURCE=db`)**: Connects to your own PostgreSQL 16 database (`DATABASE_URL`) migrated via `npm run db:migrate` and populated via the bundled ingestion CLI (`src/ingest/cli.ts`), enabling all 7 tools locally.
 
 ```bash
-# Run in local NTA Web-API mode (default port: 3001)
+# Run as a local Streamable HTTP server (default port: 3001)
 NTA_APPLICATION_ID="YOUR_NTA_APPLICATION_ID" npx @sugukuru/mcp-houjin-bangou
+
+# Or run as a single-process STDIO MCP server (for local claude_desktop_config.json / CLI clients)
+NTA_APPLICATION_ID="YOUR_NTA_APPLICATION_ID" npx @sugukuru/mcp-houjin-bangou --stdio
 ```
 
 #### MCP Client Configuration Examples
@@ -124,8 +131,22 @@ Prefer adding `https://houjin.mcp.sugu-kuru.co.jp/mcp` via **Settings → Connec
 }
 ```
 
-##### Local HTTP Mode (Self-Hosted)
-After starting the local HTTP server in a terminal (`http://localhost:3001/mcp`), connect using `"type": "streamable-http"` (Cursor) or `"type": "http"` (Claude Code / VS Code), or `"args": ["-y", "mcp-remote", "http://localhost:3001/mcp"]` in `claude_desktop_config.json` (do not pass `@sugukuru/mcp-houjin-bangou` directly as a stdio `"command"`). See [`examples/`](examples/) for complete sample files.
+##### Local STDIO or Local HTTP Mode (Self-Hosted)
+For single-process local execution in `claude_desktop_config.json` or any STDIO MCP client, pass `"--stdio"` with your `NTA_APPLICATION_ID` (or `DATA_SOURCE=db` + `DATABASE_URL`):
+```json
+{
+  "mcpServers": {
+    "houjin-bangou-local": {
+      "command": "npx",
+      "args": ["-y", "@sugukuru/mcp-houjin-bangou", "--stdio"],
+      "env": {
+        "NTA_APPLICATION_ID": "YOUR_NTA_APPLICATION_ID"
+      }
+    }
+  }
+}
+```
+Alternatively, after starting the local HTTP server (`http://localhost:3001/mcp`), connect using `"type": "streamable-http"` (Cursor) or `"type": "http"` (Claude Code / VS Code). See [`examples/`](examples/) for complete sample files.
 
 ---
 

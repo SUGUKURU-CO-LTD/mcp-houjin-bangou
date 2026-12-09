@@ -24,6 +24,12 @@ variable "alert_email" {
   type        = string
 }
 
+variable "min_instances" {
+  description = "Minimum number of warm Cloud Run service instances to prevent cold-start handshake timeouts during directory scans and interactive queries"
+  type        = number
+  default     = 1
+}
+
 variable "max_instances" {
   description = "Maximum number of Cloud Run service instances (no default value)"
   type        = number
@@ -126,6 +132,12 @@ variable "dns_zone_dns_name" {
 
 variable "openai_apps_challenge_token" {
   description = "Challenge token for OpenAI/ChatGPT domain verification at /.well-known/openai-apps-challenge (default empty string = disabled)"
+  type        = string
+  default     = ""
+}
+
+variable "glama_challenge_token" {
+  description = "Optional challenge token for Glama connector ownership verification at /.well-known/glama.json"
   type        = string
   default     = ""
 }

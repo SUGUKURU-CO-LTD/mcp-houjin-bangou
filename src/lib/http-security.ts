@@ -52,6 +52,7 @@ export function normalizeOrigin(origin: string, allowTrailingSlash = true): stri
       return '';
     }
     if (
+      parsed.hostname.includes('*') ||
       parsed.pathname !== '/' ||
       parsed.search !== '' ||
       parsed.hash !== '' ||
@@ -69,8 +70,50 @@ export function normalizeOrigin(origin: string, allowTrailingSlash = true): stri
   }
 }
 
+const WILDCARD_ORIGIN_REGEX =
+  /^(https?):\/\/\*\.([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)(?::([1-9][0-9]{0,4}))?$/i;
+
+/**
+ * ワイルドカードサブドメイン形式 (`https://*.claudemcpcontent.com` 等) の許可パターンを正規化する。
+ * 基底ドメインは最低2ラベル (`example.com`) を必須とし、`https://*` や `https://*.com` は拒否する。
+ */
+export function normalizeOriginPattern(pattern: string): string {
+  const exact = normalizeOrigin(pattern, true);
+  if (exact !== '') {
+    return exact;
+  }
+
+  const trimmed = stripTrailingSlashes(pattern.trim());
+  if (!trimmed || trimmed.length > 300) {
+    return '';
+  }
+  const match = WILDCARD_ORIGIN_REGEX.exec(trimmed);
+  if (!match) {
+    return '';
+  }
+
+  const scheme = (match[1] ?? '').toLowerCase();
+  const baseDomain = (match[2] ?? '').toLowerCase();
+  const rawPort = match[3];
+
+  if (rawPort !== undefined) {
+    const portNum = Number(rawPort);
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      return '';
+    }
+    const isDefaultPort =
+      (scheme === 'https' && portNum === 443) || (scheme === 'http' && portNum === 80);
+    if (!isDefaultPort) {
+      return `${scheme}://*.${baseDomain}:${portNum}`;
+    }
+  }
+
+  return `${scheme}://*.${baseDomain}`;
+}
+
 /**
  * カンマ区切りの ALLOWED_ORIGINS 環境変数文字列を Set に変換する
+ * （厳密な Origin に加え、`https://*.claudemcpcontent.com` 等のサブドメインワイルドカードも保持）
  */
 export function parseAllowedOrigins(raw: string): Set<string> {
   if (!raw || raw.trim() === '') {
@@ -78,9 +121,61 @@ export function parseAllowedOrigins(raw: string): Set<string> {
   }
   const origins = raw
     .split(',')
-    .map((item) => normalizeOrigin(item))
+    .map((item) => normalizeOriginPattern(item))
     .filter((item) => item.length > 0);
   return new Set(origins);
+}
+
+/**
+ * リクエストの Origin ヘッダー値が許可リスト（完全一致またはサブドメインワイルドカード）に適合するか判定する。
+ */
+export function isOriginAllowed(rawOrigin: string, allowedOrigins: Set<string>): boolean {
+  const normalized = normalizeOrigin(rawOrigin, false);
+  if (!normalized) {
+    return false;
+  }
+  if (allowedOrigins.has(normalized)) {
+    return true;
+  }
+
+  let parsed: URL | null = null;
+  for (const pattern of allowedOrigins) {
+    if (!pattern.includes('://*.')) {
+      continue;
+    }
+    if (parsed === null) {
+      try {
+        parsed = new URL(normalized);
+      } catch {
+        return false;
+      }
+    }
+    const match = WILDCARD_ORIGIN_REGEX.exec(pattern);
+    if (!match) {
+      continue;
+    }
+    const expectedProtocol = `${(match[1] ?? '').toLowerCase()}:`;
+    const baseDomain = (match[2] ?? '').toLowerCase();
+    const rawExpectedPort = match[3] ?? '';
+    const expectedPort =
+      (expectedProtocol === 'https:' && rawExpectedPort === '443') ||
+      (expectedProtocol === 'http:' && rawExpectedPort === '80')
+        ? ''
+        : rawExpectedPort;
+    if (parsed.protocol !== expectedProtocol || parsed.port !== expectedPort) {
+      continue;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host.length > baseDomain.length + 1 && host.endsWith(`.${baseDomain}`)) {
+      const subPrefix = host.slice(0, host.length - baseDomain.length - 1);
+      // RFC 6125 §6.4.3 準拠: ワイルドカード (*) は単一 DNS ラベルのみに一致させ、多段サブドメインは拒否する
+      if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subPrefix)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -101,8 +196,7 @@ export function createOriginValidationMiddleware(allowedOrigins: Set<string>): R
       return;
     }
 
-    const normalized = normalizeOrigin(rawOrigin, false);
-    if (!normalized || !allowedOrigins.has(normalized)) {
+    if (!isOriginAllowed(rawOrigin, allowedOrigins)) {
       res.status(403).json({
         jsonrpc: '2.0',
         error: {

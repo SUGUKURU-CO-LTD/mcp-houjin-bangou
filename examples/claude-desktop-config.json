@@ -4,18 +4,21 @@
       "command": "npx",
       "args": ["-y", "mcp-remote", "https://houjin.mcp.sugu-kuru.co.jp/mcp"]
     },
-    "houjin-bangou-local": {
+    "houjin-bangou-local-stdio": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:3001/mcp"]
+      "args": ["-y", "@sugukuru/mcp-houjin-bangou", "--stdio"],
+      "env": {
+        "NTA_APPLICATION_ID": "YOUR_NTA_APPLICATION_ID"
+      }
     }
   },
   "_demo_prompts": {
-    "UC-1_lookup_by_number": "スグクル株式会社の法人番号 9340001026142 について、本店所在地や法人種別を教えてください。",
-    "UC-2_search_by_name": "鹿児島県の「スグクル」を含む法人を検索してください。結果をテーブルで表示してください。",
-    "UC-3_lookup_invoice_issuer": "登録番号 T9340001026142 が 2026-10-01 時点で適格請求書発行事業者として有効な登録期間内にあるか確認してください。",
-    "UC-4_normalize_then_search": "「（株）髙橋商事」という会社名から正規化候補を作って検索し、法人番号と本店所在地を教えてください。",
+    "UC-1_verify_counterparty": "請求書の「(株)スグクル / 鹿児島県霧島市国分中央1-2-32 / T9340001026142」を 2026-10-01 基準で一括突合してください。",
+    "UC-2_enrich_batch": "「野村証券」「Apple Japan」「(株)スグクル（鹿児島県）」の法人番号と正式商号・本店所在地を一括で名寄せしてください。",
+    "UC-3_lookup_by_number": "法人番号 3010001200818 の現在の状態と合併承継先を調べてください。",
+    "UC-4_lookup_invoice_issuer": "登録番号 T9340001026142 が 2026-10-01 時点で適格請求書発行事業者として有効な登録期間内にあるか確認してください。",
     "UC-5_validate_no_api_call": "法人番号 9340001026142 は有効な番号ですか？チェックデジットだけローカルで確認してください。"
   },
-  "_note_ja": "Claude Desktop ではアプリ内の「設定 → コネクタ」から https://houjin.mcp.sugu-kuru.co.jp/mcp を直接登録する方法を推奨します（MCP Apps UI 対応）。claude_desktop_config.json で接続する場合は上記のように mcp-remote ブリッジを使用してください。ローカル HTTP サーバー（http://localhost:3001/mcp）を利用する場合は、事前に別ターミナルで `NTA_APPLICATION_ID=\"...\" npx @sugukuru/mcp-houjin-bangou` を起動してください。",
-  "_note_en": "In Claude Desktop, adding https://houjin.mcp.sugu-kuru.co.jp/mcp via Settings -> Connectors is recommended (supports MCP Apps UI). If using claude_desktop_config.json, bridge via mcp-remote as shown above. For the local HTTP server (http://localhost:3001/mcp), start `NTA_APPLICATION_ID=\"...\" npx @sugukuru/mcp-houjin-bangou` in a separate terminal first."
+  "_note_ja": "Claude Desktop / Claude.ai ではアプリ内の「設定 → コネクタ」または README のワンクリック追加リンクから https://houjin.mcp.sugu-kuru.co.jp/mcp を直接登録する方法を推奨します（全7ツール＋MCP Apps UI 対応）。claude_desktop_config.json で使う場合は、ホスト版は mcp-remote ブリッジ、ローカルセルフホスト版は `--stdio` 単一プロセスモード（要 NTA_APPLICATION_ID または DATA_SOURCE=db + DATABASE_URL）を指定できます。",
+  "_note_en": "In Claude Desktop / Claude.ai, adding https://houjin.mcp.sugu-kuru.co.jp/mcp via Settings -> Connectors or the README one-click install link is recommended (supports all 7 tools + MCP Apps UI). In claude_desktop_config.json, use mcp-remote for the hosted server, or `--stdio` for single-process local execution."
 }

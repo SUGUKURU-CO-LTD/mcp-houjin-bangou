@@ -1,0 +1,34 @@
+# Smithery MCP Server Configuration
+# https://smithery.ai/docs/build/project-config/smithery-yaml
+
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      dataSource:
+        type: string
+        enum:
+          - web-api
+          - db
+        default: web-api
+        description: "Data source mode: 'web-api' (NTA Corporate Number Web-API) or 'db' (PostgreSQL 16 bulk dataset; required for lookup_invoice_issuer)."
+      ntaApplicationId:
+        type: string
+        description: "National Tax Agency Corporate Number Web-API Application ID (optional for offline check-digit/normalization tools; required for online corporate lookups when dataSource is 'web-api')."
+      databaseUrl:
+        type: string
+        description: "PostgreSQL 16 connection URL (required when dataSource is 'db')."
+    required: []
+  commandFunction: |-
+    (config) => ({
+      command: 'node',
+      args: ['dist/server.js', '--stdio'],
+      env: {
+        DATA_SOURCE: config.dataSource || 'web-api',
+        ...(config.ntaApplicationId ? { NTA_APPLICATION_ID: config.ntaApplicationId } : {}),
+        ...(config.databaseUrl ? { DATABASE_URL: config.databaseUrl } : {})
+      }
+    })
+  exampleConfig:
+    dataSource: web-api

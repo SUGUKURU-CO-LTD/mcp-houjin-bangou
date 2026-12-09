@@ -66,11 +66,14 @@ function resolvePoolConfig(config?: DbConfig, forIngest = false): pg.PoolConfig 
   // SSL設定: rejectUnauthorized: false は使用せず、安全なTLS検証を有効化
   const ssl = config?.ssl ?? (process.env.DB_SSL === 'true' ? true : undefined);
 
+  const connectionTimeoutMillis = forIngest ? 15_000 : 5_000;
+
   if (connStr) {
     return {
       connectionString: connStr,
       max: config?.max ?? (forIngest ? 2 : 10),
       statement_timeout: statementTimeout,
+      connectionTimeoutMillis,
       ssl,
     };
   }
@@ -84,6 +87,7 @@ function resolvePoolConfig(config?: DbConfig, forIngest = false): pg.PoolConfig 
     ssl,
     max: config?.max ?? (forIngest ? 2 : 10),
     statement_timeout: statementTimeout,
+    connectionTimeoutMillis,
   };
 }
 

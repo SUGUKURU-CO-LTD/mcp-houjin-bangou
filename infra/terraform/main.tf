@@ -211,6 +211,7 @@ resource "google_cloud_run_v2_service" "mcp" {
     service_account = google_service_account.service.email
 
     scaling {
+      min_instance_count = var.min_instances
       max_instance_count = var.max_instances
     }
 
@@ -226,6 +227,11 @@ resource "google_cloud_run_v2_service" "mcp" {
 
       ports {
         container_port = 8080
+      }
+
+      resources {
+        cpu_idle          = true
+        startup_cpu_boost = true
       }
 
       env {
@@ -251,6 +257,11 @@ resource "google_cloud_run_v2_service" "mcp" {
       env {
         name  = "OPENAI_APPS_CHALLENGE_TOKEN"
         value = var.openai_apps_challenge_token
+      }
+
+      env {
+        name  = "GLAMA_CHALLENGE_TOKEN"
+        value = var.glama_challenge_token
       }
 
       env {
