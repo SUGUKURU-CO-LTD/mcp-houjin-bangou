@@ -339,14 +339,10 @@ describe('Manifest & Metadata Consistency', () => {
       expect(() => new URL(val)).not.toThrow();
     }
 
-    // Bundled icon exists at canonical .claude-plugin/icon.png (plus ./assets/logo.png for README) and is valid PNG
+    // No binary image/font files inside plugins/houjin-bangou/ (prevents automated Claude Directory policy refusal on unchecked binary assets)
     const pluginDir = resolve(process.cwd(), 'plugins/houjin-bangou');
-    for (const iconRel of ['.claude-plugin/icon.png', './assets/logo.png']) {
-      const iconBuf = readFileSync(resolve(pluginDir, iconRel));
-      expect(iconBuf.subarray(0, 8)).toEqual(
-        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      );
-    }
+    expect(existsSync(resolve(pluginDir, '.claude-plugin/icon.png'))).toBe(false);
+    expect(existsSync(resolve(pluginDir, 'assets'))).toBe(false);
 
     // 3. Bundled .mcp.json matches hosted endpoint (pairs with MCP Connector listing)
     expect(claudeBundleMcp.mcpServers['houjin-bangou']).toEqual({

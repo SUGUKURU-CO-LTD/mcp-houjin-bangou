@@ -1,7 +1,5 @@
 # Japan Corporate Number & Invoice Check (法人番号・インボイス照会)
 
-![Japan Corporate Number & Invoice Check](./assets/logo.png)
-
 Verify Japanese counterparties, 13-digit National Corporate Numbers (法人番号), merger predecessor and successor lineage, and Qualified Invoice Issuer registrations (適格請求書発行事業者 T+13 digits) directly inside Claude chat, Cowork, and Claude Code using public bulk datasets published by the National Tax Agency of Japan (NTA).
 
 Operated independently by SUGUKURU CO., LTD. (スグクル株式会社) as a read-only, zero-authentication connector and workflow plugin.
