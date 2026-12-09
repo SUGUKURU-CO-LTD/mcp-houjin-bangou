@@ -1,6 +1,6 @@
 {
   "name": "houjin-bangou",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Japan Corporate Number (法人番号 / houjin-bangou) and Qualified Invoice Issuer (適格請求書・インボイス / T-number) lookup & KYB verification via National Tax Agency of Japan public data (zero auth, read-only).",
   "contextFileName": "rules/AGENTS.md",
   "mcpServers": {

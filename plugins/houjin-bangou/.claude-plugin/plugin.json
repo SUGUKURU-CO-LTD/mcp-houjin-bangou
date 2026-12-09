@@ -1,7 +1,7 @@
 {
   "name": "houjin-bangou",
   "displayName": "Japan Corporate Number & Invoice Check",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Verify Japanese companies, 13-digit Corporate Numbers (houjin-bangou), merger lineage, and Qualified Invoice T-numbers via National Tax Agency of Japan public data for KYB and accounting (zero auth, read-only).",
   "author": {
     "name": "SUGUKURU CO., LTD.",

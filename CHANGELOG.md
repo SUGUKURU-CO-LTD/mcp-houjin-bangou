@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-09
+
+### Added
+
+- **Claude Code Plugin Marketplace & Anthropic Directory Plugin Bundle（`plugins/houjin-bangou/`）**:
+  - `.claude-plugin/marketplace.json`、`plugins/houjin-bangou/.claude-plugin/plugin.json`（`network.hosts` 宣言付）、`.mcp.json`、4種の業務スキル（`verify-counterparty`, `check-invoice`, `enrich-companies`, `lookup-japan-corporate`）、読み取り専用 `kyb-auditor` サブエージェント（`disallowedTools` 制限付）、およびプロジェクトルート `CLAUDE.md` を追加（`claude plugin validate --strict --profile directory` 全項目クリア）。
+- **オプトイン単一プロセス STDIO トランスポート（`--stdio` / `MCP_TRANSPORT=stdio`）**:
+  - 既定のステートレス Streamable HTTP を維持したまま、ローカル CLI / `claude_desktop_config.json` / レジストリ検査環境向けに `--stdio` モードを追加（未設定時のオフラインツール起動、`stdin` EOF 検知による `pg.Pool` クリーン終了に対応）。
+- **マルチチャネル発見性・MCP Apps 互換性の強化**:
+  - Claude MCP Apps 向け 64×64 インライン PNG アイコン（`serverInfo.icons` 先頭 `data:image/png;base64`）、SEP-1649 `/.well-known/mcp/server-card.json`、Glama 所有権検証エンドポイント（`/.well-known/glama.json`, `/mcp/.well-known/glama.json`）、Official MCP Registry `2025-12-11` スキーマでの `stdio` パッケージ併記、`gemini-extension.json`、`smithery.yaml`、および Cloud Run `min_instances = 1` + `startup_cpu_boost` を追加。
+
+### Security
+
+- **RFC 6125 §6.4.3 準拠の単一ラベル・サブドメインワイルドカード Origin 検証**:
+  - `src/lib/http-security.ts` にて `https://*.claudemcpcontent.com` 等の単一 DNS ラベルワイルドカードを許可しつつ、多段ネストサブドメイン（`https://evil.nested.claudemcpcontent.com`）や不正フォーマットを厳格に HTTP `403 Forbidden` で拒否。
+
 ## [1.4.0] - 2026-12-04
 
 ### Added
