@@ -1,0 +1,30 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "sugukuru",
+  "version": "1.4.0",
+  "description": "Claude plugins by SUGUKURU CO., LTD. for Japanese Corporate Number (法人番号 / houjin-bangou) and Qualified Invoice Issuer (適格請求書・インボイス / T-number) lookup and KYB verification.",
+  "owner": {
+    "name": "SUGUKURU CO., LTD.",
+    "email": "info@sugu-kuru.co.jp",
+    "url": "https://sugu-kuru.co.jp"
+  },
+  "plugins": [
+    {
+      "name": "houjin-bangou",
+      "displayName": "Japan Corporate Number & Invoice Check",
+      "source": "./plugins/houjin-bangou",
+      "description": "Japan Corporate Number (法人番号 / houjin-bangou) and Qualified Invoice Issuer (インボイス / T-number) lookup and KYB verification via National Tax Agency of Japan public data, with zero authentication.",
+      "category": "finance",
+      "tags": [
+        "japan",
+        "houjin-bangou",
+        "corporate-number",
+        "qualified-invoice",
+        "t-number",
+        "kyb",
+        "accounting",
+        "nta"
+      ]
+    }
+  ]
+}

@@ -44,10 +44,10 @@
 
 ### 1. ホスト版（リモート Streamable HTTP）を利用する場合（推奨）
 
-事前の API キー取得やローカルプロセス起動は不要で、全 5 ツール（`lookup_invoice_issuer` を含む）を利用できます。
+事前の API キー取得やローカルプロセス起動は不要で、全 7 ツール（`lookup_invoice_issuer`・`verify_counterparty`・`enrich_corporate_batch` を含む）を利用できます。
 
 - **Claude Desktop / ChatGPT**: アプリ内の「設定 → コネクタ」から `https://houjin.mcp.sugu-kuru.co.jp/mcp` をカスタムコネクタとして追加してください（`claude_desktop_config.json` で設定する場合は [`claude-desktop-config.json`](claude-desktop-config.json) の `mcp-remote` 設定を使用します）。
-- **Claude Code**: `claude mcp add --transport http houjin-bangou https://houjin.mcp.sugu-kuru.co.jp/mcp`
+- **Claude Code**: `claude plugin install houjin-bangou --marketplace SUGUKURU-CO-LTD/mcp-houjin-bangou`（または `claude mcp add --transport http houjin-bangou https://houjin.mcp.sugu-kuru.co.jp/mcp`）
 - **Cursor**:
 
 ```json
@@ -70,7 +70,7 @@
    NTA_APPLICATION_ID="<あなたのアプリケーションID>" npx @sugukuru/mcp-houjin-bangou
    ```
    ※ `DATA_SOURCE=web-api`（既定）では UC-1, UC-2, UC-4, UC-5 が利用可能です（UC-3 のインボイス照会はホスト版または `DATA_SOURCE=db` が必要です）。
-3. クライアント設定で以下を設定して再起動します（Cursor は `cursor-mcp.json` の `"type": "streamable-http"`、Claude Code は `"type": "http"`、Claude Desktop の `claude_desktop_config.json` は [`claude-desktop-config.json`](claude-desktop-config.json) の `mcp-remote` を使用）:
+3. クライアント設定で以下を設定して再起動します（Cursor は `cursor-mcp.json` の `"type": "streamable-http"`、Claude Code は `"type": "http"`、Claude Desktop の `claude_desktop_config.json` は [`claude-desktop-config.json`](claude-desktop-config.json) の `"--stdio"` 単一プロセス設定または `mcp-remote` を使用）:
    ```json
    {
      "mcpServers": {

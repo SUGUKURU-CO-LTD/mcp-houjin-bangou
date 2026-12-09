@@ -44,7 +44,7 @@ const InputSchema = z
         '登録番号は T + 半角数字13桁です / Registered invoice number must start with "T" followed by 13 digits',
       )
       .describe(
-        "Registered invoice issuer number (starts with 'T' followed by 13 digits, e.g., 'T1234567890123')",
+        "Single Qualified Invoice Issuer registration number ('T' + 13 half-width digits, e.g., 'T9340001026142'); strip hyphens or spaces before calling",
       ),
     reference_date: z
       .string()
@@ -54,7 +54,7 @@ const InputSchema = z
       )
       .optional()
       .describe(
-        "Optional reference date in 'YYYY-MM-DD' format to check registration status as of that date",
+        "Optional real calendar date in 'YYYY-MM-DD' format (e.g., invoice transaction date) to evaluate was_registered_on_reference_date against published registration periods; dates after data_as_of reflect only the latest monthly snapshot",
       ),
   })
   .strict();
@@ -146,7 +146,8 @@ const OutputSchema = z
 
 export type LookupInvoiceIssuerOutput = z.infer<typeof OutputSchema>;
 
-const DESCRIPTION = `適格請求書発行事業者の登録番号（T+13桁）から、国税庁インボイス公表サイトにおける公表事実（登録状態、登録年月日、取消・失効年月日、複数回の登録期間履歴、法人・その他の団体の場合は公表された名称・所在地・国内外区分（その他の団体の所在地は公表データにある場合のみ））を確認します。任意の基準日を指定してその時点での有効性も照会可能です。個人の場合は氏名・屋号・国内外区分を返却せず、税務上の控除判断は行いません。利用者が示した登録番号を1件ずつ確かめるためのツールで、番号の範囲を順に照会して一覧を作る用途には使えません。 / Look up a Japan Qualified Invoice Issuer registration number (T + 13 digits) for published NTA status, registration periods, corporate/association domestic-or-foreign classification, and optional reference-date validity, omitting sole-proprietor PII and providing public facts only (no tax advice).`;
+const DESCRIPTION =
+  "適格請求書発行事業者登録番号（T+13桁）1件の登録状態と基準日時点の有効期間を国税庁公表データで確認します。Check one Japan Qualified Invoice Issuer registration_number (T + 13 digits) for published registration status, chronological registration periods, optional reference_date validity, and corporate domestic/foreign category. Sole-proprietor PII (name, trade name, address, country) is omitted as null; no tax deductibility advice is provided. Unmatched numbers return status='not_found' (not an error; mid-month registrations appear after the monthly refresh), invalid calendar dates return INVALID_INPUT, and local web-api mode without PostgreSQL returns DATA_UNAVAILABLE. Single explicit numbers only (no range enumeration); prefer verify_counterparty when also cross-checking company name or address.";
 
 export interface LookupInvoiceIssuerDeps {
   invoiceDbProvider?: DbInvoiceDataProvider;

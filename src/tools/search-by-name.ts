@@ -38,6 +38,8 @@ import {
   createSuccessResponse,
   createSuccessResponseWithA2ui,
   createErrorResponse,
+  MISSING_DB_PROVIDER_MESSAGE,
+  MISSING_NTA_CLIENT_MESSAGE,
   NTA_CORPORATE_WEB_API_ATTRIBUTION,
   formatAttributionLine,
   type ToolSuccessResponse,
@@ -58,11 +60,15 @@ const InputSchema = z
       .string()
       .regex(/^(0[1-9]|[1-3][0-9]|4[0-7])$/, '都道府県コードは01〜47の2桁で指定してください')
       .optional()
-      .describe('Optional 2-digit prefecture code (01-47)'),
+      .describe(
+        "Optional 2-digit JIS X 0401 prefecture code ('01' Hokkaido through '47' Okinawa, e.g., '13' Tokyo, '27' Osaka, '46' Kagoshima) to narrow homonymous results",
+      ),
     cursor: z
       .string()
       .optional()
-      .describe('Opaque cursor for pagination returned from previous search'),
+      .describe(
+        "Opaque pagination cursor from a prior response's next_cursor; bound to the same name and prefecture query",
+      ),
     limit: z
       .number()
       .int()
@@ -120,7 +126,7 @@ export type SearchByNameInput = z.infer<typeof InputSchema>;
 export type SearchByNameOutput = z.infer<typeof OutputSchema>;
 
 const DESCRIPTION_JA =
-  '法人名（商号・英語表記・フリガナ/全銀協カナ略語を含む）から法人番号や所在地を検索します。検索結果は既定10件（最大20件）ずつ返却され、続きがある場合はカーソルを使用してページネーション取得できます。一致方式は、ホスト版では1〜2文字の検索語は前方一致、3文字以上は部分一致で検索します（ローカル版は国税庁Web-APIの前方一致検索・英語表記逆引き対応、フリガナ横断検索はホスト版DBモード専用）。 / Search Japanese corporations by company name (kanji, kana, Zengin half-width kana in Host DB mode, or registered English name, with optional prefecture filter and cursor-based pagination, up to 20 results per page).';
+  '商号・英語表記・カナから日本の法人を検索します（最大20件/ページ）。Search Japanese corporations in National Tax Agency public data by name with optional JIS prefecture filter and cursor pagination (default 10, max 20 per page). Hosted DB mode expands full/half-width ASCII, 75 old/new kanji variants, hiragana/katakana, Zengin half-width kana, and English names (1-2 chars: prefix match; 3+ chars: partial match, ranked exact and active first); local web-api mode uses NTA prefix search (call normalize_company_name first for abbreviations or variant kanji, and narrow broad queries with prefecture if INVALID_INPUT is returned). Follow up with lookup_corporate_by_number for full closure/merger lineage, or use enrich_corporate_batch to match 2-20 names at once.';
 
 function isPureLatinQuery(trimmed: string): boolean {
   const ascii = toHalfWidthAscii(trimmed);
@@ -262,10 +268,10 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
           deps.logger.error('tool_access', {
             tool: 'search_corporate_by_name',
             duration_ms: Math.round(performance.now() - startTime),
-            error_type: 'INTERNAL_ERROR',
+            error_type: 'DATA_UNAVAILABLE',
             trace_id: trace.traceContext.traceId,
           });
-          return createErrorResponse('INTERNAL_ERROR', 'Database provider is not initialized');
+          return createErrorResponse('DATA_UNAVAILABLE', MISSING_DB_PROVIDER_MESSAGE);
         }
 
         const dbResult = await deps.dbProvider.searchByName(trimmed, prefecture, cursor, limit);
@@ -358,7 +364,7 @@ export function registerSearchByNameTool(server: McpServer, deps: SearchByNameDe
 
       // ローカル版 (国税庁 Web-API 直接呼出) モード
       if (!deps.ntaClient) {
-        return createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized');
+        return createErrorResponse('DATA_UNAVAILABLE', MISSING_NTA_CLIENT_MESSAGE);
       }
 
       const hasCursor = cursor !== undefined && cursor !== '';

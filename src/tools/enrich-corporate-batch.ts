@@ -49,6 +49,8 @@ import {
   createSuccessResponse,
   createSuccessResponseWithA2ui,
   formatAttributionLine,
+  MISSING_DB_PROVIDER_MESSAGE,
+  MISSING_NTA_CLIENT_MESSAGE,
   NTA_CORPORATE_HOST_ATTRIBUTION,
   NTA_CORPORATE_WEB_API_ATTRIBUTION,
   type ToolErrorResponse,
@@ -93,7 +95,10 @@ const InputSchema = z
     items: z
       .array(BatchInputItemSchema)
       .min(1, '1社以上を指定してください')
-      .max(20, '一度に指定できる企業数は最大20社です / Maximum 20 corporations per batch'),
+      .max(20, '一度に指定できる企業数は最大20社です / Maximum 20 corporations per batch')
+      .describe(
+        '1 to 20 corporate records to match or enrich; each item requires at least name or corporate_number (JCT T-numbers are rejected)',
+      ),
   })
   .strict();
 
@@ -153,7 +158,7 @@ export type EnrichCorporateBatchInput = z.infer<typeof InputSchema>;
 export type EnrichCorporateBatchOutput = z.infer<typeof EnrichCorporateBatchOutputSchema>;
 
 const DESCRIPTION =
-  '法人マスタの名寄せ・属性補完向けに、最大20社までの企業名（略称・旧字体・全銀カナ・登録英語商号対応）または13桁法人番号を一括照合し、正式商号・フリガナ・英語表記・郵便番号・本店所在地・法人種別・指定年月日・存続/閉鎖/承継先法人番号を返します（※法人番号公表データ専用であり、個人情報を含むインボイス登録番号T+13桁の一括照会は行いません）。対話型UIでは1クリックTSVコピーに対応しています。 / Batch corporate master deduplication & enrichment for up to 20 corporations using public NTA Corporate Number data only (no bulk JCT T-number lookups), with 2-stage exact+trigram matching and 1-click TSV export.';
+  "最大20社の企業名または13桁法人番号を国税庁の法人番号公表データと一括照合し、法人マスタ属性を補完します（T番号一括照会不可）。Batch-match and enrich 1-20 Japanese corporations in one call using public NTA Corporate Number data only (rejects JCT T-numbers per item as invalid_input to prevent bulk invoice lookups). Combines exact corporate_number lookup and 2-stage name/address disambiguation across abbreviations, 75 kanji variants, Zengin kana, and English names; per-item validation errors or multiple homonyms return status='invalid_input' or 'ambiguous' without failing the whole batch. Prefer verify_counterparty when auditing a single vendor with invoice T-number or reference_date.";
 
 export interface EnrichCorporateBatchDeps {
   ntaClient?: NtaClient;
@@ -274,13 +279,13 @@ export function registerEnrichCorporateBatchTool(
         deps.logger.error('tool_access', {
           tool: 'enrich_corporate_batch',
           duration_ms: Math.round(performance.now() - startTime),
-          error_type: 'INTERNAL_ERROR',
+          error_type: 'DATA_UNAVAILABLE',
           trace_id: trace.traceContext.traceId,
         });
-        return createErrorResponse('INTERNAL_ERROR', 'Database provider is not initialized');
+        return createErrorResponse('DATA_UNAVAILABLE', MISSING_DB_PROVIDER_MESSAGE);
       }
       if (!isDb && !deps.ntaClient) {
-        return createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized');
+        return createErrorResponse('DATA_UNAVAILABLE', MISSING_NTA_CLIENT_MESSAGE);
       }
 
       // 1. 各要素の事前検証・正規化（T番号混入の拒否、チェックデジット不一致の個別 invalid_input 化）
@@ -438,7 +443,7 @@ export function registerEnrichCorporateBatchTool(
       // 3. ローカル Web-API モード: 10件単位 /4/num バッチ + 重複排除 /4/name (mode='2') + 中断シグナル保護
       const ntaClient = deps.ntaClient;
       if (!ntaClient) {
-        return createErrorResponse('INTERNAL_ERROR', 'NTA client is not initialized');
+        return createErrorResponse('DATA_UNAVAILABLE', MISSING_NTA_CLIENT_MESSAGE);
       }
       let dataAsOf: string | null = null;
       const resolvedMap = new Map<number, z.infer<typeof BatchResultItemSchema>>();

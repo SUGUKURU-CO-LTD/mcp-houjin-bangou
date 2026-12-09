@@ -85,8 +85,28 @@ async function main(): Promise<void> {
       version: string;
       primitives: { tools: string[]; resources: string[]; resource_templates: string[] };
     };
+    const sep1649Res = await fetch(`${endpoint}/.well-known/mcp/server-card.json`);
+    if (!sep1649Res.ok) {
+      throw new Error(`/.well-known/mcp/server-card.json HTTP ${sep1649Res.status}`);
+    }
     const catRes = await fetch(`${endpoint}/.well-known/ai-catalog.json`);
     if (!catRes.ok) throw new Error(`AI Catalog HTTP ${catRes.status}`);
+    for (const glamaPath of ['/.well-known/glama.json', '/mcp/.well-known/glama.json']) {
+      const glamaRes = await fetch(`${endpoint}${glamaPath}`, {
+        headers: { Origin: 'https://glama.ai' },
+      });
+      if (!glamaRes.ok) throw new Error(`${glamaPath} HTTP ${glamaRes.status}`);
+      if (glamaRes.headers.get('access-control-allow-origin') !== '*') {
+        throw new Error(`${glamaPath} missing Access-Control-Allow-Origin: *`);
+      }
+      const glamaBody = (await glamaRes.json()) as { $schema?: string; maintainers?: unknown };
+      if (
+        glamaBody.$schema !== 'https://glama.ai/mcp/schemas/server.json' ||
+        !Array.isArray(glamaBody.maintainers)
+      ) {
+        throw new Error(`${glamaPath} invalid payload`);
+      }
+    }
     const challengePreflight = await fetch(`${endpoint}/.well-known/openai-apps-challenge`, {
       method: 'OPTIONS',
       headers: {
@@ -122,8 +142,18 @@ async function main(): Promise<void> {
     const r = res.result as {
       protocolVersion: string;
       capabilities: Record<string, unknown>;
+      serverInfo?: { icons?: Array<{ src?: string; mimeType?: string }> };
     };
-    ok('initialize', `proto=${r.protocolVersion}, caps=${Object.keys(r.capabilities).join(',')}`);
+    const firstIconSrc = r.serverInfo?.icons?.[0]?.src ?? '';
+    if (!firstIconSrc.startsWith('data:image/png;base64,')) {
+      throw new Error(
+        `initialize serverInfo.icons[0].src must be an inline data:image/png;base64 URI for Claude MCP connectors`,
+      );
+    }
+    ok(
+      'initialize',
+      `proto=${r.protocolVersion}, caps=${Object.keys(r.capabilities).join(',')}, inlineIcon=${firstIconSrc.length}chars`,
+    );
   } catch (e) {
     bad('initialize', e instanceof Error ? e.message : String(e));
   }

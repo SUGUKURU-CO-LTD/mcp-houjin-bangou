@@ -61,10 +61,10 @@ jobs:
       - name: Test
         run: pnpm test
 
-      - name: Prompt injection guard (static tool descriptions)
+      - name: Prompt injection guard (static tool descriptions & Claude plugin skills)
         run: |
-          if grep -RInE '<IMPORTANT>|<instruction|<system>|ignore previous|disregard' src/tools/ 2>/dev/null; then
-            echo "::error::Found suspicious pattern in tool descriptions"
+          if grep -RInE '<IMPORTANT>|<instruction|<system>|ignore previous|disregard' src/tools/ plugins/houjin-bangou/ 2>/dev/null; then
+            echo "::error::Found suspicious pattern in tool descriptions or plugin bundle"
             exit 1
           fi
 

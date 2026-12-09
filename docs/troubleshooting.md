@@ -2,14 +2,15 @@
 
 ## 起動・接続時エラー
 
-### クライアント接続時にタイムアウト・ハングする（`"command": "npx"` を設定している）
+### クライアント接続時にタイムアウト・ハングする（`"command": "npx"` に `--stdio` を付けていない）
 
-**原因**: 本サーバーは **Streamable HTTP トランスポート専用** であり、stdio トランスポート（標準入出力による JSON-RPC 通信）には対応していません。`claude_desktop_config.json` 等に `"command": "npx", "args": ["-y", "@sugukuru/mcp-houjin-bangou"]` を記述すると、HTTP サーバーがポート `3001` で起動したまま stdio 応答を返し続けずタイムアウトします。
+**原因**: 本サーバーの既定トランスポートは **Streamable HTTP**（既定ポート `3001`）です。`claude_desktop_config.json` 等の STDIO クライアント設定に `"--stdio"` 引数（または `MCP_TRANSPORT=stdio`）を付けずに `"command": "npx", "args": ["-y", "@sugukuru/mcp-houjin-bangou"]` とだけ記述すると、HTTP サーバーとして待ち受けたまま STDIO 応答を返さずタイムアウトします。
 
 **対処**:
 
-- **ホスト版を使う場合（推奨）**: Claude Desktop / ChatGPT はアプリ内の「設定 → コネクタ」から `https://houjin.mcp.sugu-kuru.co.jp/mcp` を追加、Claude Code / VS Code は `"type": "http"` + `"url"`、Cursor は `"type": "streamable-http"` + `"url"` を設定してください（`claude_desktop_config.json` で設定する場合は `"args": ["-y", "mcp-remote", "https://houjin.mcp.sugu-kuru.co.jp/mcp"]` を使用）。
-- **ローカル実行版を使う場合**: 先に別ターミナルで `NTA_APPLICATION_ID="..." npx @sugukuru/mcp-houjin-bangou` を起動したうえで、`http://localhost:3001/mcp` を各クライアント形式で指定してください（[Getting Started](getting-started.md) 参照）。
+- **ホスト版を使う場合（推奨）**: Claude Desktop / Claude.ai / ChatGPT はアプリ内の「設定 → コネクタ」から `https://houjin.mcp.sugu-kuru.co.jp/mcp` を追加、Claude Code は `claude plugin install houjin-bangou --marketplace SUGUKURU-CO-LTD/mcp-houjin-bangou` または `"type": "http"` + `"url"`、Cursor は `"type": "streamable-http"` + `"url"` を設定してください（`claude_desktop_config.json` でホスト版を使う場合は `"args": ["-y", "mcp-remote", "https://houjin.mcp.sugu-kuru.co.jp/mcp"]` を使用）。
+- **ローカル単一プロセス STDIO 版を使う場合**: `"args": ["-y", "@sugukuru/mcp-houjin-bangou", "--stdio"]` と `NTA_APPLICATION_ID`（または `DATA_SOURCE=db` + `DATABASE_URL`）を指定してください。
+- **ローカル HTTP サーバー版を使う場合**: 先に別ターミナルで `NTA_APPLICATION_ID="..." npx @sugukuru/mcp-houjin-bangou` を起動したうえで、`http://localhost:3001/mcp` を各クライアント形式で指定してください（[Getting Started](getting-started.md) 参照）。
 
 ### `Error: Invalid environment variables: NTA_APPLICATION_ID: Required`
 
@@ -45,7 +46,7 @@
 
 **原因**: ブラウザベースのクライアントや MCP Inspector から `Origin` ヘッダー付きでアクセスした際、サーバー側の `ALLOWED_ORIGINS` にそのオリジンが含まれていない（`Origin` ヘッダーを持たない CLI / デスクトップ間通信は既定で許可されます）。
 
-**対処**: セルフホスト環境でブラウザクライアントを許可する場合は、`ALLOWED_ORIGINS="https://claude.ai,https://chatgpt.com,http://localhost:5173"` のようにカンマ区切りで設定してください。
+**対処**: セルフホスト環境でブラウザクライアントおよび Claude MCP Apps サンドボックスを許可する場合は、`ALLOWED_ORIGINS="https://claude.ai,https://claude.com,https://*.claudemcpcontent.com,https://chatgpt.com,https://platform.openai.com,http://localhost:6274"` のようにカンマ区切りで設定してください。
 
 ### `HTTP 429 Too Many Requests` / `RATE_LIMITED`
 

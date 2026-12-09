@@ -20,6 +20,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +44,7 @@ import { DbInvoiceDataProvider } from './repository/invoice-repository.js';
 import type { DataSourceMode } from './domain/tool-annotations.js';
 import {
   parseAllowedOrigins,
-  normalizeOrigin,
+  isOriginAllowed,
   createOriginValidationMiddleware,
   IpRateLimiter,
   createIpRateLimitMiddleware,
@@ -65,6 +66,7 @@ export interface CreateAppOptions {
   rateLimitWindowMs?: number;
   rateLimitMaxRequests?: number;
   openaiAppsChallengeToken?: string;
+  glamaChallengeToken?: string;
 }
 
 interface RequestWithMeta extends Request {
@@ -94,6 +96,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.openaiAppsChallengeToken !== undefined
       ? options.openaiAppsChallengeToken
       : (process.env.OPENAI_APPS_CHALLENGE_TOKEN ?? '');
+  const glamaChallengeToken =
+    options.glamaChallengeToken !== undefined
+      ? options.glamaChallengeToken
+      : (process.env.GLAMA_CHALLENGE_TOKEN ?? '');
 
   const app = express();
   app.disable('x-powered-by');
@@ -123,6 +129,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }),
   );
 
+  // Glama Connector / Server ownership verification endpoint
+  // (/mcp の Origin 制限に遮断されないよう先に公開 CORS 付きで登録する)
+  const handleGlamaVerification = (_req: Request, res: Response): void => {
+    res.status(200).json(buildGlamaVerification(glamaChallengeToken));
+  };
+  app.options('/.well-known/glama.json', publicDiscoveryCors);
+  app.get('/.well-known/glama.json', publicDiscoveryCors, handleGlamaVerification);
+  app.options('/mcp/.well-known/glama.json', publicDiscoveryCors);
+  app.get('/mcp/.well-known/glama.json', publicDiscoveryCors, handleGlamaVerification);
+
   // MCP Streamable HTTP 仕様 MUST: /mcp エンドポイントの接続で Origin ヘッダーを検証する。
   app.use('/mcp', createOriginValidationMiddleware(allowedOriginsSet));
   app.use(
@@ -133,8 +149,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           callback(null, true);
           return;
         }
-        const normalized = normalizeOrigin(origin, false);
-        callback(null, allowedOriginsSet.has(normalized));
+        callback(null, isOriginAllowed(origin, allowedOriginsSet));
       },
       methods: ['POST', 'OPTIONS'],
       credentials: false,
@@ -179,11 +194,14 @@ export function createApp(options: CreateAppOptions = {}): Express {
     });
   });
 
-  // Server Card (SEP-2127 + backwards-compatible discovery)
-  app.options('/.well-known/mcp.json', publicDiscoveryCors);
-  app.get('/.well-known/mcp.json', publicDiscoveryCors, (_req, res) => {
+  // Server Card (SEP-2127 /.well-known/mcp.json + SEP-1649 /.well-known/mcp/server-card.json)
+  const handleServerCard = (_req: Request, res: Response): void => {
     res.status(200).json(buildServerCard());
-  });
+  };
+  app.options('/.well-known/mcp.json', publicDiscoveryCors);
+  app.get('/.well-known/mcp.json', publicDiscoveryCors, handleServerCard);
+  app.options('/.well-known/mcp/server-card.json', publicDiscoveryCors);
+  app.get('/.well-known/mcp/server-card.json', publicDiscoveryCors, handleServerCard);
 
   // SEP-2127 AI Catalog discovery endpoint
   app.options('/.well-known/ai-catalog.json', publicDiscoveryCors);
@@ -307,7 +325,108 @@ export function createApp(options: CreateAppOptions = {}): Express {
   return app;
 }
 
+export function isStdioMode(
+  argv: readonly string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (argv.includes('--stdio')) {
+    return true;
+  }
+  return (env['MCP_TRANSPORT'] ?? '').trim().toLowerCase() === 'stdio';
+}
+
+export async function bootstrapStdio(): Promise<void> {
+  const env = getEnv({ allowUnconfiguredDataSource: true });
+
+  // STDIO モードでは JSON-RPC フレーム汚染を防ぐため、ログはすべて process.stderr へ出力する
+  const logger = createPinoLogger({
+    level: env.LOG_LEVEL,
+    redact: {
+      paths: [
+        'NTA_APPLICATION_ID',
+        'DATABASE_URL',
+        'OPENAI_APPS_CHALLENGE_TOKEN',
+        'GLAMA_CHALLENGE_TOKEN',
+      ],
+      censor: '***REDACTED***',
+    },
+  });
+
+  let dbProvider: DbCorporateDataProvider | undefined;
+  let invoiceDbProvider: DbInvoiceDataProvider | undefined;
+  if (env.DATA_SOURCE === 'db' && env.DATABASE_URL && env.DATABASE_URL.trim() !== '') {
+    const db = getDb(env.DATABASE_URL);
+    dbProvider = new DbCorporateDataProvider(db);
+    invoiceDbProvider = new DbInvoiceDataProvider(db);
+  }
+
+  const ntaClient =
+    env.DATA_SOURCE === 'web-api' && env.NTA_APPLICATION_ID && env.NTA_APPLICATION_ID.trim() !== ''
+      ? createNtaClient({
+          applicationId: env.NTA_APPLICATION_ID,
+          baseUrl: env.NTA_BASE_URL,
+          timeoutMs: env.NTA_TIMEOUT_MS,
+          rps: env.NTA_RATE_LIMIT_RPS,
+          userAgent: `${SERVER_NAME}/${VERSION}`,
+          onBackoff: (waitMs) => {
+            logger.warn({ waitMs }, 'NTA API rate limit hit, backoff applied');
+          },
+        })
+      : undefined;
+
+  const mcpServer = createServer({
+    ntaClient,
+    dbProvider,
+    invoiceDbProvider,
+    dataSource: env.DATA_SOURCE,
+  });
+
+  const transport = new StdioServerTransport();
+
+  let shuttingDown = false;
+  const shutdownStdio = (signal: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info({ signal }, 'stdio graceful shutdown initiated');
+    const forceExitTimer = setTimeout(() => {
+      process.exit(0);
+    }, 1_500);
+    forceExitTimer.unref();
+    Promise.allSettled([mcpServer.close(), transport.close(), closeDbClient()]).finally(() => {
+      clearTimeout(forceExitTimer);
+      process.exit(0);
+    });
+  };
+
+  process.once('SIGTERM', () => shutdownStdio('SIGTERM'));
+  process.once('SIGINT', () => shutdownStdio('SIGINT'));
+  // StdioServerTransport は stdin の end/close を購読しないため、EOF 検知で確実に DB プール等を閉じて終了する
+  process.stdin.once('end', () => shutdownStdio('stdin_end'));
+  process.stdin.once('close', () => shutdownStdio('stdin_close'));
+
+  await mcpServer.connect(transport);
+  const sdkOnClose = transport.onclose;
+  transport.onclose = () => {
+    sdkOnClose?.();
+    shutdownStdio('transport_close');
+  };
+  logger.info(
+    {
+      transport: 'stdio',
+      version: VERSION,
+      dataSource: env.DATA_SOURCE,
+      configured: Boolean(ntaClient ?? dbProvider),
+    },
+    `${SERVER_NAME} stdio connected`,
+  );
+}
+
 export async function bootstrap(): Promise<void> {
+  if (isStdioMode()) {
+    await bootstrapStdio();
+    return;
+  }
+
   const env = getEnv();
 
   // アプリのログはすべて標準エラー出力 (process.stderr) へ
@@ -319,6 +438,9 @@ export async function bootstrap(): Promise<void> {
         'req.headers["x-api-key"]',
         'req.query.id',
         'NTA_APPLICATION_ID',
+        'DATABASE_URL',
+        'OPENAI_APPS_CHALLENGE_TOKEN',
+        'GLAMA_CHALLENGE_TOKEN',
       ],
       censor: '***REDACTED***',
     },
@@ -357,6 +479,7 @@ export async function bootstrap(): Promise<void> {
     rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
     rateLimitMaxRequests: env.RATE_LIMIT_MAX_REQUESTS,
     openaiAppsChallengeToken: env.OPENAI_APPS_CHALLENGE_TOKEN,
+    glamaChallengeToken: env.GLAMA_CHALLENGE_TOKEN,
   });
 
   const displayHost = env.HOST === '0.0.0.0' || env.HOST === '::' ? 'localhost' : env.HOST;
@@ -518,6 +641,15 @@ export function buildServerCard(): Record<string, unknown> {
       '国税庁 法人番号 Web-API 機能 Ver.4.0 (第一編 4.9版 / 第二編 1.2版 / 第六編 1.2版)',
       '国税庁 適格請求書発行事業者公表システム Web-API 機能・ダウンロードデータ リソース定義書 (1.5版 別紙1)',
     ],
+  };
+}
+
+export function buildGlamaVerification(challengeToken = ''): Record<string, unknown> {
+  const trimmed = challengeToken.trim();
+  return {
+    $schema: 'https://glama.ai/mcp/schemas/server.json',
+    maintainers: ['sugukurukabe', 'kabebe'],
+    ...(trimmed !== '' ? { challengeToken: trimmed } : {}),
   };
 }
 

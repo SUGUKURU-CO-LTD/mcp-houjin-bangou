@@ -270,17 +270,20 @@
 
 | 環境変数名 | 型 / 許容値 | 既定値 | 説明 |
 |---|---|---|---|
+| `MCP_TRANSPORT` | `'http' \| 'stdio'` | `'http'` | トランスポート種別（`--stdio` 引数指定時も `stdio` として動作） |
 | `DATA_SOURCE` | `'web-api' \| 'db'` | `'web-api'` | 動作データソースモード |
 | `DATABASE_URL` | string | なし | PostgreSQL 接続文字列（`DATA_SOURCE=db` 時に必須） |
 | `NTA_APPLICATION_ID` | string | なし | 国税庁 法人番号 Web-API アプリケーション ID（`DATA_SOURCE=web-api` 時に必須） |
 | `NTA_BASE_URL` | string (URL) | `'https://api.houjin-bangou.nta.go.jp/4'` | 国税庁 Web-API ベース URL |
+| `HOST` | string | `'127.0.0.1'` (`web-api`) / `'0.0.0.0'` (`db`) | HTTP バインドアドレス |
 | `PORT` | number (正の整数) | `3001` | HTTP サーバー待受ポート番号 |
 | `LOG_LEVEL` | `'fatal' \| 'error' \| 'warn' \| 'info' \| 'debug' \| 'trace'` | `'info'` | ログ出力レベル |
 | `NODE_ENV` | `'development' \| 'test' \| 'production'` | `'development'` | 実行環境モード |
 | `NTA_RATE_LIMIT_RPS` | number (正数) | `1` | 国税庁 Web-API への最大リクエスト数/秒 |
 | `NTA_TIMEOUT_MS` | number (正の整数) | `8000` | 国税庁 Web-API へのリクエストタイムアウト（ミリ秒） |
-| `ALLOWED_ORIGINS` | string | `''` | カンマ区切りの許可 Origin 一覧。Origin ヘッダーがある場合のみ照合し、不一致時は HTTP 403 |
+| `ALLOWED_ORIGINS` | string | `''` | カンマ区切りの許可 Origin 一覧（`https://*.claudemcpcontent.com` 等の単一ラベルサブドメインワイルドカード対応）。不一致時は HTTP 403 |
 | `TRUST_PROXY` | number (0以上の整数) | `1` | Express の trust proxy ホップ数（Cloud Run 前段 GFE 1段用） |
 | `RATE_LIMIT_WINDOW_MS` | number (正の整数) | `60000` | IP 単位レート制限集計ウィンドウ（ミリ秒） |
 | `RATE_LIMIT_MAX_REQUESTS` | number (正の整数) | `60` | 集計ウィンドウあたりの 1 IP 最大リクエスト数 |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | string | `''` | ChatGPT Apps ドメイン確認用チャレンジトークン。未設定時は 404 |
+| `GLAMA_CHALLENGE_TOKEN` | string | `''` | Glama コネクタ所有権検証用チャレンジトークン（`/.well-known/glama.json` に出力） |

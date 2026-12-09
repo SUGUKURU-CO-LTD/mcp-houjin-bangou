@@ -7,7 +7,9 @@ import pg from 'pg';
 import { createApp, buildServerCard, buildAiCatalog } from '../../src/server.js';
 import {
   IpRateLimiter,
+  isOriginAllowed,
   normalizeOrigin,
+  normalizeOriginPattern,
   parseAllowedOrigins,
 } from '../../src/lib/http-security.js';
 import pino from 'pino';
@@ -62,12 +64,113 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
       expect(normalizeOrigin('https://claude.ai#')).toBe('');
       expect(normalizeOrigin('null')).toBe('');
       expect(normalizeOrigin('not-a-url')).toBe('');
+      expect(normalizeOrigin('https://*')).toBe('');
+      expect(normalizeOrigin('https://*.claudemcpcontent.com')).toBe('');
       const set = parseAllowedOrigins(
         'https://claude.ai/, https://chatgpt.com , https://evil.example/path, https://u@claude.ai',
       );
       expect(set.has('https://claude.ai')).toBe(true);
       expect(set.has('https://chatgpt.com')).toBe(true);
       expect(set.size).toBe(2);
+    });
+
+    it('normalizeOriginPattern / isOriginAllowed が https://*.claudemcpcontent.com 等のサブドメインワイルドカードを厳格に検証し、基底ドメインや類似ドメイン偽装を拒否する', async () => {
+      expect(normalizeOriginPattern('https://*.ClaudeMcpContent.com/')).toBe(
+        'https://*.claudemcpcontent.com',
+      );
+      expect(normalizeOriginPattern('https://*.claudemcpcontent.com:443')).toBe(
+        'https://*.claudemcpcontent.com',
+      );
+      expect(normalizeOriginPattern('https://*.claudemcpcontent.com:8443')).toBe(
+        'https://*.claudemcpcontent.com:8443',
+      );
+      // 広すぎるワイルドカードやパス付きは拒否
+      expect(normalizeOriginPattern('*')).toBe('');
+      expect(normalizeOriginPattern('https://*')).toBe('');
+      expect(normalizeOriginPattern('https://*.com')).toBe('');
+      expect(normalizeOriginPattern('https://*.claudemcpcontent.com/path')).toBe('');
+      expect(normalizeOriginPattern(`https://*.${'a'.repeat(305)}.com`)).toBe('');
+
+      const policy = parseAllowedOrigins('https://claude.ai, https://*.claudemcpcontent.com');
+      expect(
+        isOriginAllowed('https://8f058fb7f78ca393f011df6cd740a8eb.claudemcpcontent.com', policy),
+      ).toBe(true);
+      expect(isOriginAllowed('https://evil.nested.claudemcpcontent.com', policy)).toBe(false);
+      expect(isOriginAllowed('https://claudemcpcontent.com', policy)).toBe(false);
+      expect(isOriginAllowed('https://evilclaudemcpcontent.com', policy)).toBe(false);
+      expect(
+        isOriginAllowed('http://8f058fb7f78ca393f011df6cd740a8eb.claudemcpcontent.com', policy),
+      ).toBe(false);
+      expect(
+        isOriginAllowed(
+          'https://8f058fb7f78ca393f011df6cd740a8eb.claudemcpcontent.com:8443',
+          policy,
+        ),
+      ).toBe(false);
+      expect(
+        isOriginAllowed('https://8f058fb7f78ca393f011df6cd740a8eb.claudemcpcontent.com/', policy),
+      ).toBe(false);
+
+      const wildcardServer = await startTestServer({
+        allowedOrigins: 'https://claude.ai, https://*.claudemcpcontent.com',
+        glamaChallengeToken: 'glama-verify-xyz',
+      });
+      try {
+        const sandboxOrigin = 'https://8f058fb7f78ca393f011df6cd740a8eb.claudemcpcontent.com';
+        const okRes = await fetch(`${wildcardServer.baseUrl}/mcp`, {
+          method: 'POST',
+          headers: {
+            Origin: sandboxOrigin,
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 99,
+            method: 'initialize',
+            params: {
+              protocolVersion: '2025-11-25',
+              capabilities: {},
+              clientInfo: { name: 'claude-mcp-app', version: '1.0.0' },
+            },
+          }),
+        });
+        expect(okRes.status).toBe(200);
+        expect(okRes.headers.get('access-control-allow-origin')).toBe(sandboxOrigin);
+        const initBody = (await okRes.json()) as {
+          result: { serverInfo: { icons?: Array<{ src: string }> } };
+        };
+        expect(
+          initBody.result.serverInfo.icons?.[0]?.src.startsWith('data:image/png;base64,'),
+        ).toBe(true);
+
+        const spoofRes = await fetch(`${wildcardServer.baseUrl}/mcp`, {
+          method: 'POST',
+          headers: {
+            Origin: 'https://evilclaudemcpcontent.com',
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' }),
+        });
+        expect(spoofRes.status).toBe(403);
+
+        // /.well-known/glama.json と /mcp/.well-known/glama.json は任意の Origin から公開参照可能
+        for (const glamaPath of ['/.well-known/glama.json', '/mcp/.well-known/glama.json']) {
+          const glamaRes = await fetch(`${wildcardServer.baseUrl}${glamaPath}`, {
+            headers: { Origin: 'https://glama.ai' },
+          });
+          expect(glamaRes.status).toBe(200);
+          expect(glamaRes.headers.get('access-control-allow-origin')).toBe('*');
+          expect(await glamaRes.json()).toEqual({
+            $schema: 'https://glama.ai/mcp/schemas/server.json',
+            maintainers: ['sugukurukabe', 'kabebe'],
+            challengeToken: 'glama-verify-xyz',
+          });
+        }
+      } finally {
+        await wildcardServer.close();
+      }
     });
 
     it('Origin ヘッダーが無いリクエスト（サーバー間通信・CLI・ヘルスチェック）は許可される', async () => {
@@ -185,6 +288,12 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
         });
         expect(cardRes.status).toBe(200);
         expect(cardRes.headers.get('access-control-allow-origin')).toBe('*');
+
+        const sep1649CardRes = await fetch(`${baseUrl}/.well-known/mcp/server-card.json`, {
+          headers: { Origin: badOrigin },
+        });
+        expect(sep1649CardRes.status).toBe(200);
+        expect(sep1649CardRes.headers.get('access-control-allow-origin')).toBe('*');
 
         const catRes = await fetch(`${baseUrl}/.well-known/ai-catalog.json`, {
           headers: { Origin: badOrigin },
@@ -491,6 +600,10 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
 
       expect(httpCard).toEqual(fileCard);
       expect(httpCard).toEqual(buildServerCard());
+
+      const sep1649Res = await fetch(`${baseUrl}/.well-known/mcp/server-card.json`);
+      expect(sep1649Res.status).toBe(200);
+      expect(await sep1649Res.json()).toEqual(buildServerCard());
       expect(httpCard['$schema']).toBe(
         'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json',
       );

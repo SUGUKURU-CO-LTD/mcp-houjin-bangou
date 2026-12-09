@@ -2,15 +2,15 @@
 
 ## 1. 利用形態の選択
 
-本 MCP サーバーは **Streamable HTTP トランスポート専用** であり、用途に応じて以下の 3 通りの方法で利用できます。
+本 MCP サーバーは既定の **Streamable HTTP トランスポート** に加え、ローカル単一プロセス向けの **オプトイン STDIO トランスポート（`--stdio` / `MCP_TRANSPORT=stdio`）** にも対応しており、用途に応じて以下の 3 通りの方法で利用できます。
 
 1. **ホスト版（リモート Streamable HTTP・推奨・セットアップ不要）**:
-   - エンドポイント `https://houjin.mcp.sugu-kuru.co.jp/mcp` をクライアントに設定するだけで、API キー不要で **全 5 ツール（`lookup_invoice_issuer` を含む）**・4 プロンプト・MCP Apps UI を即座に利用できます。
+   - エンドポイント `https://houjin.mcp.sugu-kuru.co.jp/mcp` をクライアントに設定する（または Claude Code プラグインバンドルを導入する）だけで、API キー不要で **全 7 ツール（`lookup_invoice_issuer`, `verify_counterparty`, `enrich_corporate_batch` を含む）**・4 プロンプト・MCP Apps UI を即座に利用できます。
 2. **ローカル Web-API モード（`DATA_SOURCE=web-api`・セルフホスト）**:
-   - 国税庁から無料で発行される法人番号システム Web-API アプリケーション ID（`NTA_APPLICATION_ID`）を取得し、手元で HTTP サーバー（既定ポート `3001`）を起動して接続します。
-   - ※ **注意**: ローカル `web-api` モードでは法人番号の照会・検索・検証・社名正規化の 4 ツールが動作します。適格請求書発行事業者の照会（`lookup_invoice_issuer`）はデータベース方式専用のため、`web-api` モードでは `DATA_UNAVAILABLE` を返します。
+   - 国税庁から無料で発行される法人番号システム Web-API アプリケーション ID（`NTA_APPLICATION_ID`）を取得し、手元で HTTP サーバー（既定ポート `3001`）または単一プロセス STDIO（`--stdio`）で接続します。
+   - ※ **注意**: ローカル `web-api` モードでは法人番号の照会・検索・取引先法人情報突合・最大 20 社バッチ名寄せ・チェックデジット検証・社名正規化の 6 ツールが動作します。適格請求書発行事業者の DB 照会（`lookup_invoice_issuer` および非法人 T 番号照会）はデータベース方式専用のため、`web-api` モードでは `DATA_UNAVAILABLE` を返します。
 3. **ローカル / 自社 PostgreSQL DB モード（`DATA_SOURCE=db`・セルフホスト）**:
-   - 国税庁の公開ダウンロードデータ（全件 CSV）を取り込んだ PostgreSQL 16 データベース（`DATABASE_URL`）に接続し、全 5 ツールを自社環境内で高速に運用します。
+   - 国税庁の公開ダウンロードデータ（全件 CSV）を取り込んだ PostgreSQL 16 データベース（`DATABASE_URL`）に接続し、全 7 ツールを自社環境内で高速に運用します。
 
 ---
 
@@ -18,9 +18,13 @@
 
 利用しているクライアントに合わせて以下の手順で追加してください。
 
-### Claude Code（CLI）
+### Claude Code（CLI / プラグイン）
 
 ```bash
+# 方法A（推奨）: プラグイン一式（リモート MCP + 業務スキル4種 + kyb-auditor サブエージェント）を導入
+claude plugin install houjin-bangou --marketplace SUGUKURU-CO-LTD/mcp-houjin-bangou
+
+# 方法B: リモート MCP サーバー単体を追加
 claude mcp add --transport http houjin-bangou https://houjin.mcp.sugu-kuru.co.jp/mcp
 ```
 
@@ -118,10 +122,12 @@ pnpm build
 pnpm start
 ```
 
-### 3.3 ステップ 2: MCP クライアントから `http://localhost:3001/mcp` に接続する
+### 3.3 ステップ 2: MCP クライアントから接続する（ローカル HTTP または `--stdio`）
 
 > [!IMPORTANT]
-> 本パッケージは stdio トランスポートではなく HTTP サーバー（既定ポート `3001`）として起動します。`@sugukuru/mcp-houjin-bangou` を直接 `"command": "npx"` に指定すると応答待ちで停止するため、必ず事前にサーバーを起動したうえで各クライアントの HTTP 接続設定（Cursor は `"type": "streamable-http"`、Claude Code / VS Code は `"type": "http"`、`claude_desktop_config.json` は `mcp-remote`）を指定してください。
+> 引数なしで起動した場合は HTTP サーバー（既定ポート `3001`）として待ち受けます。`claude_desktop_config.json` 等の単一プロセス STDIO クライアントから直接起動する場合は、必ず **`"--stdio"`** 引数（または環境変数 `MCP_TRANSPORT=stdio`）を指定してください。
+
+ローカル HTTP（`http://localhost:3001/mcp`）へ接続する場合（Cursor は `"type": "streamable-http"`、Claude Code / VS Code は `"type": "http"`）:
 
 ```json
 {
@@ -134,9 +140,31 @@ pnpm start
 }
 ```
 
+単一プロセス STDIO（`--stdio`）で接続する場合:
+
+```json
+{
+  "mcpServers": {
+    "houjin-bangou-local": {
+      "command": "npx",
+      "args": ["-y", "@sugukuru/mcp-houjin-bangou", "--stdio"],
+      "env": {
+        "NTA_APPLICATION_ID": "YOUR_APPLICATION_ID"
+      }
+    }
+  }
+}
+```
+
 ---
 
-## 4. 動作確認 — 5 つのツールを試す
+## 4. 動作確認 — 7 つのツールを試す
+
+### UC-0: 請求書・取引先の1ショット総合突合 (`verify_counterparty`) / 最大20社バッチ名寄せ (`enrich_corporate_batch`)
+
+> 請求書の「(株)スグクル / 鹿児島県霧島市国分中央1-2-32 / T9340001026142」を 2026-10-01 基準で一括突合してください。
+
+> 「野村証券」「Apple Japan」「(株)スグクル（鹿児島県）」の法人番号と正式商号・本店所在地を一括で名寄せしてください。
 
 ### UC-1: 法人番号で照会 (`lookup_corporate_by_number`)
 

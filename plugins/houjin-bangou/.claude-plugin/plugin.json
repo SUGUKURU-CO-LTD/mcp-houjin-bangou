@@ -1,0 +1,34 @@
+{
+  "name": "houjin-bangou",
+  "displayName": "Japan Corporate Number & Invoice Check",
+  "version": "1.4.0",
+  "description": "Verify Japanese companies, 13-digit Corporate Numbers (houjin-bangou), merger lineage, and Qualified Invoice T-numbers via National Tax Agency of Japan public data for KYB and accounting (zero auth, read-only).",
+  "author": {
+    "name": "SUGUKURU CO., LTD.",
+    "email": "info@sugu-kuru.co.jp",
+    "url": "https://sugu-kuru.co.jp"
+  },
+  "homepage": "https://sugu-kuru.co.jp/en/mcp/houjin",
+  "repository": "https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou",
+  "license": "MIT",
+  "keywords": [
+    "japan",
+    "houjin-bangou",
+    "corporate-number",
+    "qualified-invoice",
+    "t-number",
+    "kyb",
+    "accounting",
+    "nta"
+  ],
+  "icon": "./assets/logo.png",
+  "documentationUrl": "https://sugu-kuru.co.jp/en/mcp/houjin",
+  "supportUrl": "https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/issues",
+  "privacyPolicyUrl": "https://sugu-kuru.co.jp/en/mcp/houjin/privacy",
+  "termsOfServiceUrl": "https://sugu-kuru.co.jp/en/mcp/houjin/terms",
+  "network": {
+    "hosts": [
+      "houjin.mcp.sugu-kuru.co.jp"
+    ]
+  }
+}

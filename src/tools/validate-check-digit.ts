@@ -18,7 +18,9 @@ const InputSchema = z
     corporate_number: z
       .string()
       .regex(/^[0-9]{13}$/, '13桁の半角数字を指定してください')
-      .describe('13-digit corporate number string to validate'),
+      .describe(
+        "13-digit Japanese corporate number string (half-width ASCII digits only, e.g., '9340001026142'); strip hyphens, spaces, full-width digits, or leading 'T' before calling",
+      ),
   })
   .strict();
 
@@ -39,7 +41,7 @@ export type ValidateCorporateNumberInput = z.infer<typeof InputSchema>;
 export type ValidateCorporateNumberOutput = z.infer<typeof OutputSchema>;
 
 const DESCRIPTION_JA =
-  "13桁の法人番号の形式およびモジュラス9（ウェイト1-2方式）によるチェックデジットをローカルで検証します（外部通信なし）。チェックデジットが正しくても、その法人が実在することは確認しません。 / Offline-validate a 13-digit Japanese corporate number's format and Modulus 9 (weight 1-2) check digit without external network calls or verifying company existence.";
+  "13桁の法人番号のモジュラス9（ウェイト1-2方式）チェックデジットを外部通信なしで検証します。Offline Modulo-9 (weight 1-2) checksum validator for a 13-digit Japanese corporate_number. Non-13-digit strings (including hyphens, spaces, full-width digits, or a 'T' prefix) fail input schema validation; checksum mismatches return is_valid_check_digit=false with error_reason without throwing. A valid check digit only confirms arithmetic integrity and never proves the corporation exists—call lookup_corporate_by_number to verify existence in NTA public records.";
 
 export function registerValidateCheckDigitTool(server: McpServer): void {
   const annotations = getToolAnnotations('validate_corporate_number', 'web-api');
