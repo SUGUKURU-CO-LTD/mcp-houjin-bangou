@@ -298,6 +298,9 @@ describe('Manifest & Metadata Consistency', () => {
     expect(entry['source']).toBe('./plugins/houjin-bangou');
 
     // 2. Plugin bundle manifest rules (claude.com/docs/plugins/pre-submission-checklist.md)
+    // Note: Community (non-Verified) organizations on claude.ai/directory/manage reject "network" (LOCAL_CODE_UNKNOWN_KEY)
+    // and treat documentationUrl/supportUrl/privacyPolicyUrl/termsOfServiceUrl/icon as unrecognized keys, while auto-detecting
+    // .claude-plugin/icon.png and extracting Privacy Policy URL from README.md.
     const allowedClaudePluginKeys = new Set([
       'name',
       'displayName',
@@ -308,19 +311,10 @@ describe('Manifest & Metadata Consistency', () => {
       'repository',
       'license',
       'keywords',
-      'icon',
-      'documentationUrl',
-      'supportUrl',
-      'privacyPolicyUrl',
-      'termsOfServiceUrl',
-      'network',
     ]);
     for (const k of Object.keys(claudeBundleManifest)) {
       expect(allowedClaudePluginKeys.has(k)).toBe(true);
     }
-    expect(claudeBundleManifest['network']).toEqual({
-      hosts: [new URL(PUBLIC_BASE_URL).hostname],
-    });
 
     const bundleName = String(claudeBundleManifest['name'] ?? '');
     expect(bundleName).toBe('houjin-bangou');
@@ -339,26 +333,20 @@ describe('Manifest & Metadata Consistency', () => {
     expect(bundleAuthor.name).toMatch(/^[\x20-\x7E]+$/);
     expect(String(claudeBundleManifest['description'] ?? '')).not.toContain('公式');
 
-    for (const urlKey of [
-      'homepage',
-      'documentationUrl',
-      'supportUrl',
-      'privacyPolicyUrl',
-      'termsOfServiceUrl',
-    ]) {
+    for (const urlKey of ['homepage', 'repository']) {
       const val = String(claudeBundleManifest[urlKey] ?? '');
       expect(val.startsWith('https://')).toBe(true);
       expect(() => new URL(val)).not.toThrow();
     }
 
-    // Bundled icon exists, is valid PNG, and is inside the plugin directory
+    // Bundled icon exists at canonical .claude-plugin/icon.png (plus ./assets/logo.png for README) and is valid PNG
     const pluginDir = resolve(process.cwd(), 'plugins/houjin-bangou');
-    const iconRel = String(claudeBundleManifest['icon'] ?? '');
-    expect(iconRel).toBe('./assets/logo.png');
-    const iconBuf = readFileSync(resolve(pluginDir, iconRel));
-    expect(iconBuf.subarray(0, 8)).toEqual(
-      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    );
+    for (const iconRel of ['.claude-plugin/icon.png', './assets/logo.png']) {
+      const iconBuf = readFileSync(resolve(pluginDir, iconRel));
+      expect(iconBuf.subarray(0, 8)).toEqual(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      );
+    }
 
     // 3. Bundled .mcp.json matches hosted endpoint (pairs with MCP Connector listing)
     expect(claudeBundleMcp.mcpServers['houjin-bangou']).toEqual({

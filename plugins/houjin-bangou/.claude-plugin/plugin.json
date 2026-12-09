@@ -20,15 +20,5 @@
     "kyb",
     "accounting",
     "nta"
-  ],
-  "icon": "./assets/logo.png",
-  "documentationUrl": "https://sugu-kuru.co.jp/en/mcp/houjin",
-  "supportUrl": "https://github.com/SUGUKURU-CO-LTD/mcp-houjin-bangou/issues",
-  "privacyPolicyUrl": "https://sugu-kuru.co.jp/en/mcp/houjin/privacy",
-  "termsOfServiceUrl": "https://sugu-kuru.co.jp/en/mcp/houjin/terms",
-  "network": {
-    "hosts": [
-      "houjin.mcp.sugu-kuru.co.jp"
-    ]
-  }
+  ]
 }
