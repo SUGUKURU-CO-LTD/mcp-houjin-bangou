@@ -19,7 +19,7 @@ import express, { type Express, type Request, type Response, type NextFunction }
 import cors from 'cors';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
@@ -76,6 +76,30 @@ interface RequestWithMeta extends Request {
 
 const SERVER_DESCRIPTION =
   'Japan Corporate Number (法人番号) & Qualified Invoice Issuer (適格請求書・インボイス / T-number) MCP App for KYB, vendor verification, and Japanese company lookup. Read-only, zero-auth access with interactive UI cards and company-name normalization. / 日本の法人番号・インボイス登録番号（T+13桁）を照会・検証できるMCPアプリ（提供：スグクル株式会社）。';
+
+/**
+ * Escapes literal `data:` sequences in serialized JSON responses per RFC 8259 §7
+ * (`data\u003a`) so naive substring SSE sniffers (`text.includes('data:')`) do
+ * not misclassify `application/json` payloads containing inline data URIs.
+ */
+export function escapeJsonDataUriPrefix(jsonText: string): string {
+  return jsonText.replaceAll('data:', 'data\\u003a');
+}
+
+function toWebHeaders(rawHeaders: Request['headers']): globalThis.Headers {
+  const headers = new globalThis.Headers();
+  for (const [key, value] of Object.entries(rawHeaders)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        headers.append(key, item);
+      }
+    } else {
+      headers.set(key, value);
+    }
+  }
+  return headers;
+}
 
 export function createApp(options: CreateAppOptions = {}): Express {
   const logger =
@@ -226,7 +250,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
         invoiceDbProvider: options.invoiceDbProvider,
         dataSource: options.dataSource,
       });
-      const transport = new StreamableHTTPServerTransport({
+      const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined, // stateless mode
         enableJsonResponse: true,
       });
@@ -235,7 +259,24 @@ export function createApp(options: CreateAppOptions = {}): Express {
         void mcpServer.close().catch(() => {});
       });
       await mcpServer.connect(transport);
-      await transport.handleRequest(req, res, req.body);
+      const webRequest = new globalThis.Request('http://localhost/mcp', {
+        method: req.method,
+        headers: toWebHeaders(req.headers),
+      });
+      const webResponse = await transport.handleRequest(webRequest, { parsedBody: req.body });
+      webResponse.headers.forEach((value, key) => {
+        if (key.toLowerCase() !== 'content-length') {
+          res.setHeader(key, value);
+        }
+      });
+      const contentType = (webResponse.headers.get('content-type') ?? '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        const rawJson = await webResponse.text();
+        res.status(webResponse.status).send(escapeJsonDataUriPrefix(rawJson));
+      } else {
+        const bodyBuffer = Buffer.from(await webResponse.arrayBuffer());
+        res.status(webResponse.status).end(bodyBuffer);
+      }
     } catch (err) {
       const traceId = (req as RequestWithMeta).traceId;
       logger.error(

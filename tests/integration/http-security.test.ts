@@ -551,6 +551,41 @@ describe('SLA2-327 & Streamable HTTP Compliance: Origin・CORS・405 Allow・400
       expect(body.result.capabilities.logging).toBeUndefined();
     });
 
+    it('MCP initialize 生テキストに data: を含めず RFC 8259 準拠エスケープし、JSON.parse 後にインライン PNG data: URI が復元される', async () => {
+      const res = await fetch(`${baseUrl}/mcp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 12,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'awesome-remote-mcp-servers-ci', version: '1.0.0' },
+          },
+        }),
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type') ?? '').toContain('application/json');
+      const rawText = await res.text();
+      expect(rawText.includes('data:')).toBe(false);
+      expect(rawText.includes('data\\u003a')).toBe(true);
+      const parsed = JSON.parse(rawText) as {
+        result: {
+          serverInfo?: {
+            icons?: Array<{ src?: string }>;
+          };
+        };
+      };
+      expect(parsed.result.serverInfo?.icons?.[0]?.src?.startsWith('data:image/png;base64,')).toBe(
+        true,
+      );
+    });
+
     it('MCP initialize レスポンスの instructions に、利用制限と税務免責の日英各2文が含まれること (SLA2-329)', async () => {
       const res = await fetch(`${baseUrl}/mcp`, {
         method: 'POST',
