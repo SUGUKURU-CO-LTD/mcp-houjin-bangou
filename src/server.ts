@@ -86,8 +86,8 @@ export function escapeJsonDataUriPrefix(jsonText: string): string {
   return jsonText.replaceAll('data:', 'data\\u003a');
 }
 
-function toWebHeaders(rawHeaders: Request['headers']): Headers {
-  const headers = new Headers();
+function toWebHeaders(rawHeaders: Request['headers']): globalThis.Headers {
+  const headers = new globalThis.Headers();
   for (const [key, value] of Object.entries(rawHeaders)) {
     if (value === undefined) continue;
     if (Array.isArray(value)) {
@@ -259,7 +259,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
         void mcpServer.close().catch(() => {});
       });
       await mcpServer.connect(transport);
-      const webRequest = new Request('http://localhost/mcp', {
+      const webRequest = new globalThis.Request('http://localhost/mcp', {
         method: req.method,
         headers: toWebHeaders(req.headers),
       });
