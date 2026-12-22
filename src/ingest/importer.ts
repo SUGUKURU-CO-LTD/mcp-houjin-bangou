@@ -455,7 +455,6 @@ export class DatasetImporter {
 
       if (batch.length > 0) {
         await activeDb.insert(corporateNumbersNew).values(batch);
-        batch = [];
       }
 
       // 3b. 件数・形式の安全確認（0件・大幅減少・形式変更時の入れ替え防止）
@@ -760,7 +759,6 @@ export class DatasetImporter {
 
       if (batch.length > 0) {
         await activeDb.insert(invoiceIssuersNew).values(batch);
-        batch = [];
       }
 
       // 3b. 件数の安全確認（0件・大幅減少時の入れ替え防止）
