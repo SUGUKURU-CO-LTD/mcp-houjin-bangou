@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- ChatGPT で照会のたびに「ファイルを実体化しますか？」の承認画面が出て、拒否すると照会が失敗する問題に対応。v1.5.0 で追加した A2UI 埋め込みリソース（`content[1]`）を既定で付けないようにした。A2UI 対応ホストでは環境変数 `A2UI_EMBEDDED_RESOURCE=true` で有効にできる。要約テキスト・`structuredContent`・MCP Apps UI は変更なし。
+
 ## [1.5.0] - 2026-12-09
 
 ### Added

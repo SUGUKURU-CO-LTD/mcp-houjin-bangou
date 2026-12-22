@@ -285,5 +285,6 @@
 | `TRUST_PROXY` | number (0以上の整数) | `1` | Express の trust proxy ホップ数（Cloud Run 前段 GFE 1段用） |
 | `RATE_LIMIT_WINDOW_MS` | number (正の整数) | `60000` | IP 単位レート制限集計ウィンドウ（ミリ秒） |
 | `RATE_LIMIT_MAX_REQUESTS` | number (正の整数) | `60` | 集計ウィンドウあたりの 1 IP 最大リクエスト数 |
+| `A2UI_EMBEDDED_RESOURCE` | `'true' \| 'false'` | `'false'` | A2UI 埋め込みリソース（`content[1]`）を併設するか。ChatGPT ではファイル承認画面が出るため既定は無効 |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | string | `''` | ChatGPT Apps ドメイン確認用チャレンジトークン。未設定時は 404 |
 | `GLAMA_CHALLENGE_TOKEN` | string | `''` | Glama コネクタ所有権検証用チャレンジトークン（`/.well-known/glama.json` に出力） |

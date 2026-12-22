@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ADDRESS_OUTDATED_WARNING,
   INDIVIDUAL_PRIVACY_NOTICE,
@@ -847,6 +847,13 @@ describe('validateA2uiPayload & safeValidateA2uiPayload', () => {
 });
 
 describe('buildA2uiEmbeddedResource & createSuccessResponseWithA2ui', () => {
+  beforeEach(() => {
+    vi.stubEnv('A2UI_EMBEDDED_RESOURCE', 'true');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('wraps validated messages into an EmbeddedResource with audience ["user"] and attaches via createSuccessResponseWithA2ui', () => {
     const surfaceId = generateSurfaceId('corp_card_');
     const messages = makeSimplePayload(

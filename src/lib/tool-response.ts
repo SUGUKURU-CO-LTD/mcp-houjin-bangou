@@ -50,11 +50,25 @@ export function createSuccessResponse<T extends Record<string, unknown>>(
   };
 }
 
+/**
+ * A2UI 埋め込みリソースを content に併設するか（既定: しない）。
+ *
+ * ChatGPT は content 内の type: 'resource' をファイル添付とみなし、照会のたびに承認画面を出す。
+ * 利用者が拒否すると照会自体が失敗するため、A2UI 対応ホスト向けに明示した場合だけ付ける。
+ * 要約テキスト・structuredContent・MCP Apps UI (ui://) は、この設定に関係なく返す。
+ */
+export function isA2uiEmbeddedResourceEnabled(): boolean {
+  return process.env.A2UI_EMBEDDED_RESOURCE === 'true';
+}
+
 export function createSuccessResponseWithA2ui<T extends Record<string, unknown>>(
   summary: string,
   structuredContent: T,
   a2uiResource: EmbeddedResource,
 ): ToolSuccessResponse<T> {
+  if (!isA2uiEmbeddedResourceEnabled()) {
+    return createSuccessResponse(summary, structuredContent);
+  }
   return {
     content: [
       {
