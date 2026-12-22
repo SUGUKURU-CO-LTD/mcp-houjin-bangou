@@ -61,6 +61,12 @@ const BaseEnvObjectSchema = z.object({
     .positive()
     .default(60)
     .describe('集計ウィンドウあたりの1 IP最大リクエスト数（既定60）'),
+  A2UI_EMBEDDED_RESOURCE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .describe(
+      'A2UI 埋め込みリソースをツール応答に併設するか（既定false）。ChatGPT ではファイル承認画面が出るため、A2UI 対応ホスト専用の環境でのみ true にする。',
+    ),
   OPENAI_APPS_CHALLENGE_TOKEN: z
     .string()
     .default('')

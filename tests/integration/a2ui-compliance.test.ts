@@ -19,7 +19,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../../src/mcp.js';
@@ -917,7 +917,41 @@ async function createConnectedWebApiClient(): Promise<Client> {
   return client;
 }
 
+describe('A2UI embedded resource is opt-in (ChatGPT file-approval prompt regression)', () => {
+  const calls: Array<{ name: string; arguments: Record<string, unknown> }> = [
+    { name: 'lookup_corporate_by_number', arguments: { corporate_number: '9340001026142' } },
+    { name: 'search_corporate_by_name', arguments: { name: 'スグクル' } },
+    { name: 'lookup_invoice_issuer', arguments: { registration_number: 'T9340001026142' } },
+    {
+      name: 'verify_counterparty',
+      arguments: { name: 'スグクル株式会社', corporate_number: '9340001026142' },
+    },
+    { name: 'enrich_corporate_batch', arguments: { items: [{ name: 'スグクル株式会社' }] } },
+  ];
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(calls)('$name returns only text content by default', async (call) => {
+    vi.stubEnv('A2UI_EMBEDDED_RESOURCE', undefined);
+    const client = await createConnectedDbClient();
+    const res = await client.callTool(call);
+
+    expect(res.isError).not.toBe(true);
+    expect((res.content as Array<{ type: string }>).map((c) => c.type)).toEqual(['text']);
+    expect(res.structuredContent).toBeDefined();
+  });
+});
+
 describe('A2UI v1.0 Black-Box MCP Compliance & Acceptance Suite', () => {
+  beforeEach(() => {
+    vi.stubEnv('A2UI_EMBEDDED_RESOURCE', 'true');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   describe('1. lookup_corporate_by_number (DB & Web-API modes)', () => {
     it('emits valid A2UI for active, closed+successor, and outdated-address corporations in DB mode', async () => {
       const client = await createConnectedDbClient();

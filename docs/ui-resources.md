@@ -29,6 +29,8 @@ flowchart LR
 
 ## Resources & A2UI Surfaces
 
+> A2UI 埋め込みリソースは既定で無効です。`A2UI_EMBEDDED_RESOURCE=true` のときだけ `content[1]` に併設します（ChatGPT がファイル添付とみなし、承認画面を出すため）。
+
 | URI / 形式 | 用途 | 接続 Tool |
 |---|---|---|
 | `ui://corporate-card/mcp-app.html` | 単一法人の詳細カード・適格請求書発行事業者照会カード・取引先総合突合監査カード | `lookup_corporate_by_number`, `lookup_invoice_issuer`, `verify_counterparty` |
