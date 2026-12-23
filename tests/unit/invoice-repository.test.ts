@@ -771,5 +771,289 @@ describe('DbInvoiceDataProvider unit tests', () => {
         }
       });
     });
+
+    describe('将来失効・将来取消予定日と data_as_of の境界判定', () => {
+      it('1. 将来失効予定日（翌日）: data_as_of=2026-11-30, expireDate=2026-12-01, ref=2026-11-30 は registered / true を返し expiration_date を保持する', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-11-30' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000101',
+              sequenceNumber: '1',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2023-10-01',
+              cancelDate: null,
+              expireDate: '2026-12-01',
+              legalName: '合成テスト法人101',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000101', '2026-11-30');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('registered');
+          expect(result.value.was_registered_on_reference_date).toBe(true);
+          expect(result.value.expiration_date).toBe('2026-12-01');
+        }
+      });
+
+      it('2. 将来失効予定日（1か月後）: data_as_of=2026-11-30, expireDate=2027-01-01, ref=2026-11-30 は registered / true を返す', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-11-30' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000102',
+              sequenceNumber: '1',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2023-10-01',
+              cancelDate: null,
+              expireDate: '2027-01-01',
+              legalName: '合成テスト法人102',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000102', '2026-11-30');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('registered');
+          expect(result.value.was_registered_on_reference_date).toBe(true);
+          expect(result.value.expiration_date).toBe('2027-01-01');
+        }
+      });
+
+      it('3. 将来失効予定日の当日照会（reference_dateのみ未来）: status は data_as_of 基準で registered、was_registered_on_reference_date は false', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-11-30' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000103',
+              sequenceNumber: '1',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2023-10-01',
+              cancelDate: null,
+              expireDate: '2026-12-01',
+              legalName: '合成テスト法人103',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000103', '2026-12-01');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('registered');
+          expect(result.value.was_registered_on_reference_date).toBe(false);
+          expect(result.value.expiration_date).toBe('2026-12-01');
+        }
+      });
+
+      it('4. 失効日当日（expireDate === data_as_of）: expired / false を返す', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-12-01' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000104',
+              sequenceNumber: '1',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2023-10-01',
+              cancelDate: null,
+              expireDate: '2026-12-01',
+              legalName: '合成テスト法人104',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000104', '2026-12-01');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('expired');
+          expect(result.value.was_registered_on_reference_date).toBe(false);
+        }
+      });
+
+      it('5. 過去失効日（既失効）: expired / false を返す', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-11-30' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000105',
+              sequenceNumber: '1',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2023-10-01',
+              cancelDate: null,
+              expireDate: '2026-10-31',
+              legalName: '合成テスト法人105',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000105', '2026-11-30');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('expired');
+          expect(result.value.was_registered_on_reference_date).toBe(false);
+        }
+      });
+
+      it('6. 将来取消予定日（予防境界）: registered / true を返し cancellation_date を保持する', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-11-30' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000106',
+              sequenceNumber: '1',
+              process: '04',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2023-10-01',
+              cancelDate: '2026-12-15',
+              expireDate: null,
+              legalName: '合成テスト法人106',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000106', '2026-11-30');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('registered');
+          expect(result.value.was_registered_on_reference_date).toBe(true);
+          expect(result.value.cancellation_date).toBe('2026-12-15');
+        }
+      });
+
+      it('7. 取消日当日（cancelDate === data_as_of）: cancelled / false を返す', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-12-15' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000107',
+              sequenceNumber: '1',
+              process: '04',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2023-10-01',
+              cancelDate: '2026-12-15',
+              expireDate: null,
+              legalName: '合成テスト法人107',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000107', '2026-12-15');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('cancelled');
+          expect(result.value.was_registered_on_reference_date).toBe(false);
+        }
+      });
+
+      it('8. 再登録履歴あり（旧期間失効→現期間に将来失効予定）: data_as_of=2026-11-30 は registered / true', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-11-30' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000108',
+              sequenceNumber: '1',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '0',
+              registrationDate: '2023-10-01',
+              cancelDate: null,
+              expireDate: '2024-12-31',
+              legalName: '合成テスト法人108',
+              headOfficeAddress: '東京都千代田区',
+            },
+            {
+              registrationNumber: 'T9990000000108',
+              sequenceNumber: '2',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2025-04-01',
+              cancelDate: null,
+              expireDate: '2027-01-01',
+              legalName: '合成テスト法人108',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000108', '2026-11-30');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('registered');
+          expect(result.value.was_registered_on_reference_date).toBe(true);
+        }
+      });
+
+      it('9. 再登録履歴あり（空白期間を照会）: status=registered だが ref=2025-02-01 は false', async () => {
+        const mockDb = createMockDb({
+          activeVersion: { id: 1, dataAsOf: '2026-11-30' },
+          rows: [
+            {
+              registrationNumber: 'T9990000000109',
+              sequenceNumber: '1',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '0',
+              registrationDate: '2023-10-01',
+              cancelDate: null,
+              expireDate: '2024-12-31',
+              legalName: '合成テスト法人109',
+              headOfficeAddress: '東京都千代田区',
+            },
+            {
+              registrationNumber: 'T9990000000109',
+              sequenceNumber: '2',
+              process: '03',
+              kind: '2',
+              country: '1',
+              latest: '1',
+              registrationDate: '2025-04-01',
+              cancelDate: null,
+              expireDate: '2027-01-01',
+              legalName: '合成テスト法人109',
+              headOfficeAddress: '東京都千代田区',
+            },
+          ],
+        });
+        const provider = new DbInvoiceDataProvider(mockDb);
+        const result = await provider.lookupByRegistrationNumber('T9990000000109', '2025-02-01');
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.status).toBe('registered');
+          expect(result.value.was_registered_on_reference_date).toBe(false);
+        }
+      });
+    });
   });
 });

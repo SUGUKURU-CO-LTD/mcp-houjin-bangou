@@ -189,16 +189,24 @@ export class DbInvoiceDataProvider implements InvoiceDataProvider {
       }
 
       // 登録状態の判定（process='04'取消 / '03'失効 と日付の整合性を考慮）
-      const hasCancel = Boolean(latestRow.cancelDate && latestRow.cancelDate.trim() !== '');
-      const hasExpire = Boolean(latestRow.expireDate && latestRow.expireDate.trim() !== '');
+      // activeVersion.dataAsOf 時点で既に効力が発生している取消・失効のみを反映する
+      // （将来予定日は基準日時点ではまだ有効であるため 'expired' / 'cancelled' にしない）
+      const cancelDateTrimmed = latestRow.cancelDate?.trim() || null;
+      const expireDateTrimmed = latestRow.expireDate?.trim() || null;
+      const isCancelledAsOf = Boolean(
+        cancelDateTrimmed && cancelDateTrimmed <= activeVersion.dataAsOf,
+      );
+      const isExpiredAsOf = Boolean(
+        expireDateTrimmed && expireDateTrimmed <= activeVersion.dataAsOf,
+      );
       let status: InvoiceIssuerStatus;
-      if (latestRow.process === '03' && hasExpire) {
+      if (latestRow.process === '03' && isExpiredAsOf) {
         status = 'expired';
-      } else if (latestRow.process === '04' && hasCancel) {
+      } else if (latestRow.process === '04' && isCancelledAsOf) {
         status = 'cancelled';
-      } else if (hasCancel) {
+      } else if (isCancelledAsOf) {
         status = 'cancelled';
-      } else if (hasExpire) {
+      } else if (isExpiredAsOf) {
         status = 'expired';
       } else {
         status = 'registered';
