@@ -781,9 +781,7 @@ describe('lookup_invoice_issuer tool unit tests', () => {
 
       const futureProvider: DbInvoiceDataProvider = {
         mode: 'db',
-        lookupByRegistrationNumber: vi
-          .fn()
-          .mockResolvedValue(Result.ok(makeMock('2026-12-01'))),
+        lookupByRegistrationNumber: vi.fn().mockResolvedValue(Result.ok(makeMock('2026-12-01'))),
       } as unknown as DbInvoiceDataProvider;
       const futureClient = await createTestClient({ invoiceDbProvider: futureProvider });
       await futureClient.listTools();
@@ -798,9 +796,7 @@ describe('lookup_invoice_issuer tool unit tests', () => {
 
       const sameDayProvider: DbInvoiceDataProvider = {
         mode: 'db',
-        lookupByRegistrationNumber: vi
-          .fn()
-          .mockResolvedValue(Result.ok(makeMock('2026-11-30'))),
+        lookupByRegistrationNumber: vi.fn().mockResolvedValue(Result.ok(makeMock('2026-11-30'))),
       } as unknown as DbInvoiceDataProvider;
       const sameDayClient = await createTestClient({ invoiceDbProvider: sameDayProvider });
       await sameDayClient.listTools();

@@ -295,7 +295,9 @@ function collectFutureInvoiceDateFindings(
   const firstFutureRegDate =
     inv.periods.length > 0 && inv.periods.every((p) => p.registration_date > dataAsOf)
       ? inv.periods[0]?.registration_date
-      : inv.periods.length === 0 && inv.registration_date !== null && inv.registration_date > dataAsOf
+      : inv.periods.length === 0 &&
+          inv.registration_date !== null &&
+          inv.registration_date > dataAsOf
         ? inv.registration_date
         : null;
   if (firstFutureRegDate !== null && firstFutureRegDate !== undefined) {
