@@ -277,6 +277,47 @@ const COUNTRY_LABELS: Record<InvoiceCountryCategory, string> = {
   other_foreign: '特定国外事業者以外の国外事業者',
 };
 
+/**
+ * 将来日付の登録予定・失効予定・取消予定を非破壊の findings 注記として収集する（v1.9 互換維持）。
+ */
+function collectFutureInvoiceDateFindings(
+  inv: {
+    status: string;
+    registration_date: string | null;
+    cancellation_date: string | null;
+    expiration_date: string | null;
+    periods: ReadonlyArray<{ registration_date: string }>;
+  },
+  dataAsOf: string | null,
+): string[] {
+  if (inv.status !== 'registered' || !dataAsOf) return [];
+  const notices: string[] = [];
+  const firstFutureRegDate =
+    inv.periods.length > 0 && inv.periods.every((p) => p.registration_date > dataAsOf)
+      ? inv.periods[0]?.registration_date
+      : inv.periods.length === 0 &&
+          inv.registration_date !== null &&
+          inv.registration_date > dataAsOf
+        ? inv.registration_date
+        : null;
+  if (firstFutureRegDate !== null && firstFutureRegDate !== undefined) {
+    notices.push(
+      `登録年月日（${firstFutureRegDate}）はインボイス公表データ基準日（${dataAsOf}）より将来の登録予定日です（データ基準日時点では登録効力は未発生です）`,
+    );
+  }
+  if (inv.expiration_date !== null && inv.expiration_date > dataAsOf) {
+    notices.push(
+      `インボイス登録はデータ基準日（${dataAsOf}）時点では有効ですが、将来の失効予定日（${inv.expiration_date}）が公表されています`,
+    );
+  }
+  if (inv.cancellation_date !== null && inv.cancellation_date > dataAsOf) {
+    notices.push(
+      `インボイス登録はデータ基準日（${dataAsOf}）時点では有効ですが、将来の取消予定日（${inv.cancellation_date}）が公表されています`,
+    );
+  }
+  return notices;
+}
+
 function buildSummaryText(out: VerifyCounterpartyOutput): string {
   const lines: string[] = [];
   const targetLabel =
@@ -657,6 +698,10 @@ export function registerVerifyCounterpartyTool(
           findings.push(
             `インボイス登録は失効済です（失効年月日: ${explicitInvoiceResult.expiration_date ?? '不明'}）`,
           );
+        } else {
+          findings.push(
+            ...collectFutureInvoiceDateFindings(explicitInvoiceResult, invoiceDataAsOf),
+          );
         }
         if (refDate !== null && explicitInvoiceResult.was_registered_on_reference_date === false) {
           findings.push(`基準日（${refDate}）時点では有効な登録期間外です`);
@@ -767,6 +812,10 @@ export function registerVerifyCounterpartyTool(
         } else if (explicitInvoiceResult.status === 'expired') {
           findings.push(
             `インボイス登録は失効済です（失効年月日: ${explicitInvoiceResult.expiration_date ?? '不明'}）`,
+          );
+        } else {
+          findings.push(
+            ...collectFutureInvoiceDateFindings(explicitInvoiceResult, invoiceDataAsOf),
           );
         }
         if (refDate !== null && explicitInvoiceResult.was_registered_on_reference_date === false) {
@@ -1502,6 +1551,8 @@ export function registerVerifyCounterpartyTool(
           findings.push(
             `付帯照会した登録番号（${activeInvoice.registration_number}）はインボイス公表データに該当がありません`,
           );
+        } else if (activeInvoice.status === 'registered') {
+          findings.push(...collectFutureInvoiceDateFindings(activeInvoice, invoiceDataAsOf));
         }
 
         if (refDate !== null && activeInvoice.was_registered_on_reference_date === false) {

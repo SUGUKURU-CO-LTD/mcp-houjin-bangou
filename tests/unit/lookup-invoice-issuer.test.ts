@@ -759,4 +759,121 @@ describe('lookup_invoice_issuer tool unit tests', () => {
       expect(invoiceTool?.annotations?.openWorldHint).toBe(true);
     });
   });
+
+  describe('将来日付（登録予定・失効予定・取消予定）の非破壊注記（v1.9 互換）', () => {
+    it('registration_date > data_as_of のとき将来の登録予定日注記を出力し、同日以下では出力しないこと', async () => {
+      const makeMock = (regDate: string) => ({
+        registration_number: 'T9990000000031',
+        status: 'registered' as const,
+        business_type: 'corporation' as const,
+        country: 'domestic' as const,
+        registration_date: regDate,
+        cancellation_date: null,
+        expiration_date: null,
+        periods: [{ registration_date: regDate, cancellation_date: null, expiration_date: null }],
+        corporate_name: '合成テスト株式会社',
+        location: '東京都千代田区',
+        was_registered_on_reference_date: regDate <= '2026-11-30',
+        data_as_of: '2026-11-30',
+        attribution: NTA_INVOICE_HOST_ATTRIBUTION,
+        tax_disclaimer: INVOICE_TAX_DISCLAIMER,
+      });
+
+      const futureProvider: DbInvoiceDataProvider = {
+        mode: 'db',
+        lookupByRegistrationNumber: vi.fn().mockResolvedValue(Result.ok(makeMock('2026-12-01'))),
+      } as unknown as DbInvoiceDataProvider;
+      const futureClient = await createTestClient({ invoiceDbProvider: futureProvider });
+      await futureClient.listTools();
+      const futureRes = await futureClient.callTool({
+        name: 'lookup_invoice_issuer',
+        arguments: { registration_number: 'T9990000000031', reference_date: '2026-11-30' },
+      });
+      expect(futureRes.isError).toBeFalsy();
+      const futureText = (futureRes.content as Array<{ text: string }>)[0]?.text ?? '';
+      expect(futureText).toContain('登録予定日');
+      expect(futureText).toContain('登録効力は未発生');
+
+      const sameDayProvider: DbInvoiceDataProvider = {
+        mode: 'db',
+        lookupByRegistrationNumber: vi.fn().mockResolvedValue(Result.ok(makeMock('2026-11-30'))),
+      } as unknown as DbInvoiceDataProvider;
+      const sameDayClient = await createTestClient({ invoiceDbProvider: sameDayProvider });
+      await sameDayClient.listTools();
+      const sameDayRes = await sameDayClient.callTool({
+        name: 'lookup_invoice_issuer',
+        arguments: { registration_number: 'T9990000000031', reference_date: '2026-11-30' },
+      });
+      expect(sameDayRes.isError).toBeFalsy();
+      const sameDayText = (sameDayRes.content as Array<{ text: string }>)[0]?.text ?? '';
+      expect(sameDayText).not.toContain('登録予定日');
+    });
+
+    it('status=registered かつ将来の expiration_date / cancellation_date がある場合に各予定日注記を出力すること', async () => {
+      const expireMock = {
+        registration_number: 'T9990000000032',
+        status: 'registered' as const,
+        business_type: 'corporation' as const,
+        country: 'domestic' as const,
+        registration_date: '2023-10-01',
+        cancellation_date: null,
+        expiration_date: '2027-01-01',
+        periods: [
+          {
+            registration_date: '2023-10-01',
+            cancellation_date: null,
+            expiration_date: '2027-01-01',
+          },
+        ],
+        corporate_name: '合成失効予定株式会社',
+        location: '東京都千代田区',
+        was_registered_on_reference_date: true,
+        data_as_of: '2026-11-30',
+        attribution: NTA_INVOICE_HOST_ATTRIBUTION,
+        tax_disclaimer: INVOICE_TAX_DISCLAIMER,
+      };
+      const cancelMock = {
+        ...expireMock,
+        registration_number: 'T9990000000033',
+        cancellation_date: '2026-12-15',
+        expiration_date: null,
+        periods: [
+          {
+            registration_date: '2023-10-01',
+            cancellation_date: '2026-12-15',
+            expiration_date: null,
+          },
+        ],
+      };
+
+      const provider: DbInvoiceDataProvider = {
+        mode: 'db',
+        lookupByRegistrationNumber: vi
+          .fn()
+          .mockResolvedValueOnce(Result.ok(expireMock))
+          .mockResolvedValueOnce(Result.ok(cancelMock)),
+      } as unknown as DbInvoiceDataProvider;
+
+      const client = await createTestClient({ invoiceDbProvider: provider });
+      await client.listTools();
+
+      const expRes = await client.callTool({
+        name: 'lookup_invoice_issuer',
+        arguments: { registration_number: 'T9990000000032', reference_date: '2026-11-30' },
+      });
+      expect(expRes.isError).toBeFalsy();
+      expect((expRes.content as Array<{ text: string }>)[0]?.text ?? '').toContain(
+        '失効予定日（2027-01-01）',
+      );
+
+      const canRes = await client.callTool({
+        name: 'lookup_invoice_issuer',
+        arguments: { registration_number: 'T9990000000033', reference_date: '2026-11-30' },
+      });
+      expect(canRes.isError).toBeFalsy();
+      expect((canRes.content as Array<{ text: string }>)[0]?.text ?? '').toContain(
+        '取消予定日（2026-12-15）',
+      );
+    });
+  });
 });
