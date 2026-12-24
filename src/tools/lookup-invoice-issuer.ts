@@ -300,6 +300,31 @@ export function registerLookupInvoiceIssuerTool(
             `登録年月日: ${val.registration_date}`,
           );
         }
+
+        // 将来日付の登録予定・失効予定・取消予定を非破壊の注意書きとして通知（契約型・status は v1.9 互換維持）
+        const firstFutureRegDate =
+          safePeriods.length > 0 && safePeriods.every((p) => p.registration_date > val.data_as_of)
+            ? safePeriods[0]?.registration_date
+            : safePeriods.length === 0 &&
+                val.registration_date !== null &&
+                val.registration_date > val.data_as_of
+              ? val.registration_date
+              : null;
+        if (firstFutureRegDate !== null && firstFutureRegDate !== undefined) {
+          summaryLines.push(
+            `※登録年月日（${firstFutureRegDate}）はデータ基準日（${val.data_as_of}）より将来の登録予定日です（データ基準日時点では登録効力は未発生です）。`,
+          );
+        }
+        if (val.expiration_date !== null && val.expiration_date > val.data_as_of) {
+          summaryLines.push(
+            `※データ基準日（${val.data_as_of}）時点では有効ですが、将来の失効予定日（${val.expiration_date}）が公表されています。`,
+          );
+        }
+        if (val.cancellation_date !== null && val.cancellation_date > val.data_as_of) {
+          summaryLines.push(
+            `※データ基準日（${val.data_as_of}）時点では有効ですが、将来の取消予定日（${val.cancellation_date}）が公表されています。`,
+          );
+        }
       } else if (val.status === 'cancelled') {
         const namePrefix = val.corporate_name
           ? `${val.corporate_name}（登録番号: ${registration_number}）`

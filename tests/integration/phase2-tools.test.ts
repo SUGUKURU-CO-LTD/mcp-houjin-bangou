@@ -192,6 +192,81 @@ describe('Phase 2 Tools Integration (`verify_counterparty` & `enrich_corporate_b
       declaredAddress: '東京都千代田区霞が関一丁目２−３',
       domesticOfficeAddress: null,
     },
+    // Synthetic future registration date (`registrationDate > invoiceAsOf '2026-10-01'`)
+    {
+      registrationNumber: 'T9990000000031',
+      sequenceNumber: 1,
+      datasetVersionId: 2,
+      process: '01',
+      correct: '0',
+      kind: '2',
+      country: '1',
+      latest: '1',
+      registrationDate: '2026-10-15',
+      updateDate: '2026-09-25',
+      disposeDate: null,
+      expireDate: null,
+      cancelDate: null,
+      legalName: '合成新規予定団体',
+      tradeName: null,
+      kana: 'ゴウセイシンキヨテイダンタイ',
+      addressPrefecture: '東京都',
+      addressCity: '千代田区',
+      addressDetail: '丸の内１丁目１−１',
+      headOfficeAddress: null,
+      declaredAddress: '東京都千代田区丸の内一丁目１−１',
+      domesticOfficeAddress: null,
+    },
+    // Synthetic future expiration date (`expireDate > invoiceAsOf '2026-10-01'`)
+    {
+      registrationNumber: 'T9990000000032',
+      sequenceNumber: 1,
+      datasetVersionId: 2,
+      process: '03',
+      correct: '0',
+      kind: '2',
+      country: '1',
+      latest: '1',
+      registrationDate: '2023-10-01',
+      updateDate: '2026-09-25',
+      disposeDate: null,
+      expireDate: '2026-11-01',
+      cancelDate: null,
+      legalName: '合成失効予定団体',
+      tradeName: null,
+      kana: 'ゴウセイシッコウヨテイダンタイ',
+      addressPrefecture: '東京都',
+      addressCity: '千代田区',
+      addressDetail: '丸の内１丁目１−１',
+      headOfficeAddress: null,
+      declaredAddress: '東京都千代田区丸の内一丁目１−１',
+      domesticOfficeAddress: null,
+    },
+    // Synthetic future cancellation date (`cancelDate > invoiceAsOf '2026-10-01'`)
+    {
+      registrationNumber: 'T9990000000033',
+      sequenceNumber: 1,
+      datasetVersionId: 2,
+      process: '04',
+      correct: '0',
+      kind: '2',
+      country: '1',
+      latest: '1',
+      registrationDate: '2023-10-01',
+      updateDate: '2026-09-25',
+      disposeDate: null,
+      expireDate: null,
+      cancelDate: '2026-10-20',
+      legalName: '合成取消予定団体',
+      tradeName: null,
+      kana: 'ゴウセイトリケシヨテイダンタイ',
+      addressPrefecture: '東京都',
+      addressCity: '千代田区',
+      addressDetail: '丸の内１丁目１−１',
+      headOfficeAddress: null,
+      declaredAddress: '東京都千代田区丸の内一丁目１−１',
+      domesticOfficeAddress: null,
+    },
   ];
 
   function createSpyLogger(): {
@@ -567,6 +642,58 @@ describe('Phase 2 Tools Integration (`verify_counterparty` & `enrich_corporate_b
         arguments: { address: '鹿児島県霧島市' },
       });
       expect(onlyAddress.isError).toBe(true);
+    });
+
+    it('emits non-breaking findings notices for future registration, expiration, and cancellation dates without changing status enums', async () => {
+      const { client } = await setupDbClient();
+
+      const regRes = await client.callTool({
+        name: 'verify_counterparty',
+        arguments: {
+          name: '合成新規予定団体',
+          registration_number: 'T9990000000031',
+          reference_date: '2026-10-01',
+        },
+      });
+      expect(regRes.isError).toBeUndefined();
+      const regSc = regRes.structuredContent as {
+        invoice: { status: string };
+        findings: string[];
+      };
+      expect(regSc.invoice.status).toBe('registered');
+      expect(regSc.findings.join('\n')).toContain('登録予定日');
+
+      const expRes = await client.callTool({
+        name: 'verify_counterparty',
+        arguments: {
+          name: '合成失効予定団体',
+          registration_number: 'T9990000000032',
+          reference_date: '2026-10-01',
+        },
+      });
+      expect(expRes.isError).toBeUndefined();
+      const expSc = expRes.structuredContent as {
+        invoice: { status: string };
+        findings: string[];
+      };
+      expect(expSc.invoice.status).toBe('registered');
+      expect(expSc.findings.join('\n')).toContain('失効予定日（2026-11-01）');
+
+      const canRes = await client.callTool({
+        name: 'verify_counterparty',
+        arguments: {
+          name: '合成取消予定団体',
+          registration_number: 'T9990000000033',
+          reference_date: '2026-10-01',
+        },
+      });
+      expect(canRes.isError).toBeUndefined();
+      const canSc = canRes.structuredContent as {
+        invoice: { status: string };
+        findings: string[];
+      };
+      expect(canSc.invoice.status).toBe('registered');
+      expect(canSc.findings.join('\n')).toContain('取消予定日（2026-10-20）');
     });
   });
 
