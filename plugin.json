@@ -1,4 +1,5 @@
 {
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "houjin-bangou",
   "displayName": "法人番号・インボイス照会 | Japan Corporate & Invoice Check (SUGUKURU)",
   "version": "1.5.0",
