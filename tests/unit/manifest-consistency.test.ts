@@ -159,6 +159,7 @@ describe('Manifest & Metadata Consistency', () => {
 
   it('ensures Google Antigravity plugin.json and mcp_config.json use canonical supported keys', () => {
     const allowedTopLevelKeys = new Set([
+      '$schema',
       'name',
       'displayName',
       'version',
